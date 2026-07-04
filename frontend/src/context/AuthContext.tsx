@@ -25,8 +25,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => { if (!token) { setLoading(false); return; } void loadUser(token).catch(() => { localStorage.removeItem(tokenKey); setToken(null); }).finally(() => setLoading(false)); }, [token]);
   useEffect(() => {
     const removeListener = window.docvault?.onAuthToken((nextToken) => { void applyToken(nextToken); });
+    const handleAuthToken = (event: Event) => {
+      const nextToken = (event as CustomEvent<string>).detail;
+      if (nextToken) void applyToken(nextToken);
+    };
+    window.addEventListener("docvault-auth-token", handleAuthToken);
     void window.docvault?.takeAuthToken().then((nextToken) => { if (nextToken) void applyToken(nextToken); });
-    return removeListener;
+    return () => {
+      removeListener?.();
+      window.removeEventListener("docvault-auth-token", handleAuthToken);
+    };
   }, []);
   useEffect(() => {
     if (!window.docvault) return undefined;

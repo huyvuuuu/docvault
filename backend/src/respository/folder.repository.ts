@@ -31,6 +31,21 @@ const updateFolderVisibilityStatement = db.prepare(`
   SET visibility = ?, updated_at = CURRENT_TIMESTAMP
   WHERE id = ? AND deleted_at IS NULL
 `);
+const publishAncestorFoldersStatement = db.prepare(`
+  WITH RECURSIVE ancestors(id, parent_folder_id) AS (
+    SELECT id, parent_folder_id
+    FROM folders
+    WHERE id = ? AND deleted_at IS NULL
+    UNION ALL
+    SELECT folders.id, folders.parent_folder_id
+    FROM folders
+    JOIN ancestors ON ancestors.parent_folder_id = folders.id
+    WHERE folders.deleted_at IS NULL
+  )
+  UPDATE folders
+  SET visibility = 'public', updated_at = CURRENT_TIMESTAMP
+  WHERE id IN (SELECT id FROM ancestors)
+`);
 const moveFolderStatement = db.prepare(`
   UPDATE folders
   SET parent_folder_id = ?, updated_at = CURRENT_TIMESTAMP
@@ -88,6 +103,10 @@ export function renameFolder(folderId: string, name: string): FolderRecord | und
 export function updateFolderVisibility(folderId: string, visibility: "public" | "private"): FolderRecord | undefined {
   updateFolderVisibilityStatement.run(visibility, folderId);
   return findFolderById(folderId);
+}
+
+export function publishFolderAncestors(folderId: string): void {
+  publishAncestorFoldersStatement.run(folderId);
 }
 
 export function moveFolder(folderId: string, parentFolderId: string | null): FolderRecord | undefined {

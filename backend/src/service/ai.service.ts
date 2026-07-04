@@ -5,8 +5,10 @@ import { executeAgentTool } from "./ai-tool.service";
 import { appendAiChatMessage, createAiChatSession, getAiChatSession, listAiChatMessages, listAiChatSessions, listRecentAiChatMessages } from "../respository/ai-chat.repository";
 import { createAiApproval, getPendingAiApproval, markAiApprovalDenied, markAiApprovalExecuted, markAiApprovalFailed } from "../respository/ai-approval.repository";
 import { getAiAttachmentContexts } from "./ai-attachment.service";
-import { findFilesByWorkspace } from "../respository/file.repository";
-import { requireWorkspaceView } from "./permission.service";
+import { findFileById, findFilesByWorkspace } from "../respository/file.repository";
+import { listDocumentChunksByFile } from "../respository/document.repository";
+import { ensureFileContentIndexed } from "./document-index.service";
+import { requireFileView, requireWorkspaceView } from "./permission.service";
 import type { FileRecord } from "../types/file";
 
 const agentUrl = (process.env.AGENT_URL ?? "http://localhost:4000").replace(/\/$/, "");
@@ -61,7 +63,10 @@ function requestedCountType(message: string): (typeof countableTypes)[number] | 
 }
 
 function fileMatchesCountType(file: FileRecord, fileType: (typeof countableTypes)[number]["fileType"]): boolean {
-  if (fileType === "image") return file.file_type === "png" || file.file_type === "jpg";
+  if (fileType === "image") return ["png", "jpg", "jpeg", "gif", "webp"].includes(file.file_type);
+  if (fileType === "docx") return ["docx", "doc", "odt", "rtf"].includes(file.file_type);
+  if (fileType === "xlsx") return ["xlsx", "xls", "csv", "ods"].includes(file.file_type);
+  if (fileType === "pptx") return ["pptx", "ppt", "pps", "ppsx", "odp"].includes(file.file_type);
   return file.file_type === fileType;
 }
 
@@ -82,6 +87,36 @@ function answerWorkspaceCount(user: AuthUser, workspaceId: string, message: stri
       : `Workspace này hiện có ${files.length} file ${type.label}:\n${names}`,
     sources: files.map((file) => ({ fileId: file.id, fileName: file.name })),
   };
+}
+
+function asksToSearchWorkspace(message: string): boolean {
+  const normalized = normalizeIntentText(message);
+  return /(tim|kiem|search|find|file|folder|thu muc|tai lieu|document|workspace|noi dung)/i.test(normalized);
+}
+
+async function getAttachedWorkspaceContexts(user: AuthUser, attachedFileIds: string[]): Promise<Array<{
+  id: string;
+  name: string;
+  text: string;
+}>> {
+  const contexts: Array<{ id: string; name: string; text: string }> = [];
+
+  for (const fileId of [...new Set(attachedFileIds)].filter(Boolean)) {
+    const file = findFileById(fileId);
+    if (!file) continue;
+    requireFileView(user.id, file.workspace_id, file.visibility);
+    await ensureFileContentIndexed(file);
+    const chunks = listDocumentChunksByFile(file.id, 8);
+    contexts.push({
+      id: file.id,
+      name: file.name,
+      text: chunks.length
+        ? chunks.map((chunk) => chunk.content).join("\n\n")
+        : "No readable text could be extracted from this file.",
+    });
+  }
+
+  return contexts;
 }
 
 function toSessionSummary(session: ReturnType<typeof createAiChatSession>): AiChatSessionSummary {
@@ -145,8 +180,16 @@ export async function chatWithAgent(user: AuthUser, input: AiChatRequest): Promi
     return result;
   }
 
-  const searchResults = await searchAccessibleWorkspaceItems(user.id, activeWorkspaceId, input.message);
-  const attachmentContexts = getAiAttachmentContexts(user.id, input.attachmentIds ?? []);
+  const temporaryAttachmentContexts = getAiAttachmentContexts(user.id, input.attachmentIds ?? []);
+  const workspaceAttachmentContexts = await getAttachedWorkspaceContexts(user, input.attachedFileIds);
+  const shouldSearchWorkspace = asksToSearchWorkspace(input.message) && temporaryAttachmentContexts.length === 0;
+  const attachmentContexts = [
+    ...(shouldSearchWorkspace ? [] : workspaceAttachmentContexts),
+    ...temporaryAttachmentContexts,
+  ];
+  const searchResults = shouldSearchWorkspace || attachmentContexts.length === 0
+    ? await searchAccessibleWorkspaceItems(user.id, activeWorkspaceId, input.message)
+    : [];
 
   const response = await fetch(`${agentUrl}/agent/chat`, {
     method: "POST",
@@ -159,7 +202,7 @@ export async function chatWithAgent(user: AuthUser, input: AiChatRequest): Promi
       message: input.message,
       conversationId: session.id,
       activeWorkspaceId,
-      attachedFileIds: input.attachedFileIds,
+      attachedFileIds: shouldSearchWorkspace ? [] : input.attachedFileIds,
       attachmentContexts,
       history,
       searchResults,

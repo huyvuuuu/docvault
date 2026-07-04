@@ -11,6 +11,7 @@ declare global {
       stopSync: () => Promise<boolean>;
       openSyncFolder: () => Promise<boolean>;
       pullSync: () => Promise<boolean>;
+      openFileWithApp: (payload: { url: string; fileName: string; token: string }) => Promise<{ path: string }>;
       onSyncEvent: (callback: (event: { type: string; path?: string; message?: string }) => void) => () => void;
     };
   }

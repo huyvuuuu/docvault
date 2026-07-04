@@ -9,6 +9,7 @@ export type AuthUser = { id: string; userCode: string; name: string; email: stri
 export class AuthError extends Error { constructor(public readonly statusCode: number, message: string) { super(message); } }
 const google = new OAuth2Client(env.googleClientId, env.googleClientSecret, env.googleCallbackUrl);
 const resend = new Resend(env.resendApiKey);
+const desktopAuthRequests = new Map<string, { token: string | null; expiresAt: number }>();
 
 const toAuthUser = (user: { id: string; user_code: string; name: string; email: string }): AuthUser => ({ id: user.id, userCode: user.user_code, name: user.name, email: user.email, workspaceId: getOwnedWorkspaceId(user.id) });
 export const createSession = (user: AuthUser) => jwt.sign({ sub: user.id, userCode: user.userCode, name: user.name, email: user.email, workspaceId: user.workspaceId }, env.jwtSecret, { expiresIn: "7d" });
@@ -16,7 +17,32 @@ export const readSession = (token: string): AuthUser => {
   try { const payload = jwt.verify(token, env.jwtSecret) as jwt.JwtPayload; if (!payload.sub || !payload.userCode || !payload.name || !payload.email || !payload.workspaceId) throw new Error(); return { id: String(payload.sub), userCode: String(payload.userCode), name: String(payload.name), email: String(payload.email), workspaceId: String(payload.workspaceId) }; }
   catch { throw new AuthError(401, "Your session is invalid or expired."); }
 };
-export function googleAuthorizationUrl(client = "web"): string { return google.generateAuthUrl({ access_type: "offline", scope: ["openid", "email", "profile"], prompt: "select_account", state: client }); }
+export function googleAuthorizationUrl(client = "web", desktopCallback?: string): string {
+  const state = client === "desktop" && desktopCallback
+    ? `desktop:${Buffer.from(desktopCallback, "utf8").toString("base64url")}`
+    : client;
+  return google.generateAuthUrl({ access_type: "offline", scope: ["openid", "email", "profile"], prompt: "select_account", state });
+}
+export function createDesktopAuthRequest(): { requestId: string; authUrl: string } {
+  const requestId = crypto.randomUUID();
+  desktopAuthRequests.set(requestId, { token: null, expiresAt: Date.now() + 5 * 60_000 });
+  return { requestId, authUrl: googleAuthorizationUrl(`desktop-poll:${requestId}`) };
+}
+export function completeDesktopAuthRequest(requestId: string, token: string): void {
+  const record = desktopAuthRequests.get(requestId);
+  if (!record || record.expiresAt < Date.now()) throw new AuthError(400, "This desktop sign-in request expired.");
+  desktopAuthRequests.set(requestId, { token, expiresAt: Date.now() + 60_000 });
+}
+export function takeDesktopAuthToken(requestId: string): string | null {
+  const record = desktopAuthRequests.get(requestId);
+  if (!record || record.expiresAt < Date.now()) {
+    desktopAuthRequests.delete(requestId);
+    return null;
+  }
+  if (!record.token) return null;
+  desktopAuthRequests.delete(requestId);
+  return record.token;
+}
 export async function signInWithGoogle(code: string): Promise<AuthUser> {
   const { tokens } = await google.getToken(code);
   if (!tokens.id_token) throw new AuthError(401, "Google did not return an identity token.");

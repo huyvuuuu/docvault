@@ -40,6 +40,21 @@ const searchChunksStatement = db.prepare(`
   ORDER BY bm25(document_chunks_fts), files.name, document_chunks.chunk_index
   LIMIT @limit
 `);
+const chunksByFileStatement = db.prepare(`
+  SELECT
+    files.id AS file_id,
+    files.name AS file_name,
+    files.file_type,
+    files.folder_id,
+    files.visibility,
+    document_chunks.content
+  FROM document_chunks
+  JOIN files ON files.id = document_chunks.file_id
+  WHERE files.id = @fileId
+    AND files.deleted_at IS NULL
+  ORDER BY document_chunks.chunk_index
+  LIMIT @limit
+`);
 
 export function replaceDocumentChunks(
   fileId: string,
@@ -66,6 +81,13 @@ export function searchDocumentChunks(workspaceId: string, query: string, limit =
   return searchChunksStatement.all({
     workspaceId,
     query,
+    limit,
+  }) as DocumentChunkRecord[];
+}
+
+export function listDocumentChunksByFile(fileId: string, limit = 4): DocumentChunkRecord[] {
+  return chunksByFileStatement.all({
+    fileId,
     limit,
   }) as DocumentChunkRecord[];
 }

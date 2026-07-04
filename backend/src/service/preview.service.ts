@@ -11,8 +11,8 @@ export class PreviewError extends Error { constructor(message: string) { super(m
 export function getPreviewPath(file: FileRecord): string {
   if (file.file_type === "pdf") {
     if (!fs.existsSync(file.storage_path)) throw new PreviewError("File content is no longer available.");
-    const signature = fs.readFileSync(file.storage_path, { encoding: "ascii", flag: "r" }).slice(0, 4);
-    if (signature !== "%PDF") throw new PreviewError("This file is named as a PDF, but its content is not a valid PDF. Rename or upload it again with its real file extension.");
+    const signature = fs.readFileSync(file.storage_path, { encoding: "ascii", flag: "r" }).slice(0, 1024);
+    if (!signature.includes("%PDF")) throw new PreviewError("This file is named as a PDF, but its content is not a valid PDF. Rename or upload it again with its real file extension.");
     return file.storage_path;
   }
   if (file.preview_path && fs.existsSync(file.preview_path)) return file.preview_path;

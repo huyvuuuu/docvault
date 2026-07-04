@@ -23,6 +23,40 @@ function shouldSearchDocuments(message: string): boolean {
   return /\b(tim|kiem|search|file|folder|thu muc|tai lieu|document|noi dung|workspace)\b/i.test(normalizeSearchText(message));
 }
 
+function requestedFileTypes(message: string): Set<string> | null {
+  const normalized = normalizeSearchText(message);
+  const aliases: Array<{ patterns: string[]; types: string[] }> = [
+    { patterns: ["pdf"], types: ["pdf"] },
+    { patterns: ["docx", "doc", "word"], types: ["docx", "doc"] },
+    { patterns: ["xlsx", "xls", "excel"], types: ["xlsx", "xls"] },
+    { patterns: ["pptx", "ppt", "powerpoint", "slide", "slides"], types: ["pptx", "ppt"] },
+    { patterns: ["png"], types: ["png"] },
+    { patterns: ["jpg", "jpeg"], types: ["jpg", "jpeg"] },
+    { patterns: ["image", "images", "anh", "hinh"], types: ["png", "jpg", "jpeg", "gif", "webp"] },
+    { patterns: ["markdown", "md"], types: ["md"] },
+    { patterns: ["zip"], types: ["zip"] },
+  ];
+
+  const matched = aliases.flatMap((alias) =>
+    alias.patterns.some((pattern) => normalized.includes(pattern)) ? alias.types : [],
+  );
+  return matched.length ? new Set(matched) : null;
+}
+
+function normalizedFileType(fileType: string): string {
+  if (["doc", "docx", "odt", "rtf"].includes(fileType)) return "docx";
+  if (["xls", "xlsx", "csv", "ods"].includes(fileType)) return "xlsx";
+  if (["ppt", "pptx", "pps", "ppsx", "odp"].includes(fileType)) return "pptx";
+  if (["jpg", "jpeg"].includes(fileType)) return "jpg";
+  if (["png", "gif", "webp", "bmp", "svg", "tif", "tiff"].includes(fileType)) return "png";
+  return fileType;
+}
+
+function fileTypeMatches(fileType: string, typeFilter: Set<string> | null): boolean {
+  if (!typeFilter) return true;
+  return typeFilter.has(fileType) || typeFilter.has(normalizedFileType(fileType));
+}
+
 function scoreResult(query: string, result: AiSearchResult): number {
   if (!query) return 1;
   const name = normalizeSearchText(result.name);
@@ -55,20 +89,24 @@ export async function searchAccessibleWorkspaceItems(
   const access = requireWorkspaceView(userId, workspaceId);
   const includePrivate = access === "owner";
   const query = extractSearchQuery(message);
+  const typeFilter = requestedFileTypes(message);
 
-  const folderResults: AiSearchResult[] = findFoldersByWorkspace(workspaceId)
-    .filter((folder) => includePrivate || folder.visibility === "public")
-    .map((folder) => ({
-      id: folder.id,
-      itemType: "folder",
-      name: folder.name,
-      visibility: folder.visibility,
-      date: folder.created_at,
-      folderId: folder.parent_folder_id,
-    }));
+  const folderResults: AiSearchResult[] = typeFilter
+    ? []
+    : findFoldersByWorkspace(workspaceId)
+      .filter((folder) => includePrivate || folder.visibility === "public")
+      .map((folder) => ({
+        id: folder.id,
+        itemType: "folder",
+        name: folder.name,
+        visibility: folder.visibility,
+        date: folder.created_at,
+        folderId: folder.parent_folder_id,
+      }));
 
   const fileResults: FileRecord[] = findFilesByWorkspace(workspaceId)
     .filter((file) => includePrivate || file.visibility === "public")
+    .filter((file) => fileTypeMatches(file.file_type, typeFilter))
     ;
 
   await Promise.all(fileResults.map((file) => ensureFileContentIndexed(file)));
@@ -89,6 +127,7 @@ export async function searchAccessibleWorkspaceItems(
   const contentResults: AiSearchResult[] = ftsQuery
     ? searchDocumentChunks(workspaceId, ftsQuery)
       .filter((chunk) => includePrivate || chunk.visibility === "public")
+      .filter((chunk) => fileTypeMatches(chunk.file_type, typeFilter))
       .map((chunk) => ({
         id: chunk.file_id,
         itemType: "file",
@@ -113,6 +152,7 @@ export async function searchAccessibleWorkspaceItems(
     });
 
   return [...uniqueResults.values()]
+    .filter((result) => result.itemType !== "file" || !result.fileType || fileTypeMatches(result.fileType, typeFilter))
     .map((result) => ({ result, score: scoreResult(query, result) }))
     .filter((entry) => entry.score > 0 || entry.result.matchType === "content")
     .sort((left, right) => right.score - left.score || left.result.name.localeCompare(right.result.name))

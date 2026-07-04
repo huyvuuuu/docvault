@@ -1,7 +1,7 @@
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createFile, findFileById, findFilesByWorkspace, moveFile, renameFile, softDeleteFile, updateFileVisibility } from "../respository/file.repository";
-import { createFolder, findChildFolder, findFolderById, findFoldersByWorkspace, workspaceExists } from "../respository/folder.repository";
+import { createFolder, findChildFolder, findFolderById, findFoldersByWorkspace, publishFolderAncestors, workspaceExists } from "../respository/folder.repository";
 import type { FileRecord } from "../types/file";
 import type { FolderRecord } from "../types/folder";
 import { createTrashItem } from "../respository/trash.repository";
@@ -58,6 +58,9 @@ export function updateWorkspaceFile(fileId: string, input: { name?: unknown; vis
   if (input.visibility === "public" || input.visibility === "private") {
     const file = updateFileVisibility(fileId, input.visibility);
     if (!file) throw new FileError(404, "File not found.");
+    if (input.visibility === "public" && file.folder_id) {
+      publishFolderAncestors(file.folder_id);
+    }
     return file;
   }
   if (input.folderId === null || typeof input.folderId === "string") {
@@ -85,8 +88,15 @@ export function getWorkspaceTree(workspaceId: string, includePrivate = true): Wo
     throw new FileError(404, "Workspace not found.");
   }
 
-  const folders = findFoldersByWorkspace(workspaceId).filter((folder) => includePrivate || folder.visibility === "public");
-  const files = findFilesByWorkspace(workspaceId).filter((file) => includePrivate || file.visibility === "public");
+  const allFiles = findFilesByWorkspace(workspaceId);
+  allFiles.forEach((file) => {
+    if (file.visibility === "public" && file.folder_id) {
+      publishFolderAncestors(file.folder_id);
+    }
+  });
+  const allFolders = findFoldersByWorkspace(workspaceId);
+  const files = allFiles.filter((file) => includePrivate || file.visibility === "public");
+  const folders = includePrivate ? allFolders : visibleFoldersForSharedWorkspace(allFolders, files);
   const nodes = new Map<string, TreeFolder>();
 
   folders.forEach((folder) => {
@@ -117,6 +127,27 @@ export function getWorkspaceTree(workspaceId: string, includePrivate = true): Wo
     folders: rootFolders,
     rootFiles: files.filter((file) => !file.folder_id).map(toTreeFile),
   };
+}
+
+function visibleFoldersForSharedWorkspace(folders: FolderRecord[], visibleFiles: FileRecord[]): FolderRecord[] {
+  const folderById = new Map(folders.map((folder) => [folder.id, folder]));
+  const visibleIds = new Set(
+    folders
+      .filter((folder) => folder.visibility === "public")
+      .map((folder) => folder.id),
+  );
+
+  visibleFiles.forEach((file) => {
+    let folderId = file.folder_id;
+    while (folderId) {
+      const folder = folderById.get(folderId);
+      if (!folder) break;
+      visibleIds.add(folder.id);
+      folderId = folder.parent_folder_id;
+    }
+  });
+
+  return folders.filter((folder) => visibleIds.has(folder.id));
 }
 
 export async function uploadWorkspaceFiles({

@@ -19,7 +19,7 @@ import { useMultiSelect } from "../hooks/useMultiSelect";
 import { useTrash } from "../hooks/useTrash";
 import { useWorkspaceAccess, type SharedMember } from "../hooks/useWorkspaceAccess";
 import type { FileTreeData, Folder } from "../types/file";
-import { apiBaseUrl, apiFetch } from "../lib/api";
+import { apiBaseUrl, apiFetch, apiUrl } from "../lib/api";
 
 const initialTabs = [
   { id: "my-workspace", label: "My Workspace", icon: "ti-home", closeable: false },
@@ -72,23 +72,19 @@ function WorkspacePage() {
   const sharedAccess = workspaceAccess.accessible.find((workspace) => workspace.id === activeWorkspaceId);
   const sendItems = getSendItems(sendItemIds, fileTree.data);
 
-  const sharedOwnerName = sharedAccess?.owner_name;
-  const sharedOwnerCode = sharedAccess?.owner_code;
-
   useEffect(() => {
-    if (!window.docvault || !user || !token || !activeWorkspaceId) return undefined;
-    const workspaceName = sharedOwnerName ? `${sharedOwnerName}'s Workspace` : "My Workspace";
+    if (!window.docvault || !user?.userCode || !user.workspaceId || !token) return undefined;
     void window.docvault.startSync({
       userCode: user.userCode,
-      workspaceId: activeWorkspaceId,
+      workspaceId: user.workspaceId,
       token,
       apiBaseUrl: apiBaseUrl(),
-      workspaceName,
-      ownerCode: sharedOwnerCode ?? user.userCode,
-      shared: Boolean(sharedOwnerCode),
+      workspaceName: "My Workspace",
+      ownerCode: user.userCode,
+      shared: false,
     });
     return () => { void window.docvault?.stopSync(); };
-  }, [activeWorkspaceId, sharedOwnerCode, sharedOwnerName, token, user]);
+  }, [token, user?.userCode, user?.workspaceId]);
 
   const refreshInboxCount = useCallback(async () => {
     if (!token) { setInboxCount(0); return; }
@@ -311,7 +307,11 @@ function WorkspacePage() {
             onToggleChecked={multiSelect.toggleChecked}
             onTogglePinned={fileTree.togglePinnedFile}
             onTogglePinnedFolder={fileTree.togglePinnedFolder}
-            onCreateFolder={(parentFolderId) => fileTree.createFolder("New folder", parentFolderId ?? null)}
+            onCreateFolder={async (parentFolderId) => {
+              const folder = await fileTree.createFolder("New folder", parentFolderId ?? null);
+              void window.docvault?.pullSync().catch(() => undefined);
+              return folder;
+            }}
             onRenameFolder={fileTree.renameFolder}
             onRenameFile={fileTree.renameFile}
             onSetFolderVisibility={fileTree.setFolderVisibility}
@@ -343,6 +343,19 @@ function WorkspacePage() {
               <PreviewPanel
                 file={fileTree.selectedFile}
                 onClose={fileTree.closePreview}
+                onOpen={() => {
+                  if (!fileTree.selectedFile) return;
+                  const selectedFile = fileTree.selectedFile;
+                  if (window.docvault) {
+                    void window.docvault.openFileWithApp({
+                      url: apiUrl(`/api/workspaces/files/${selectedFile.id}/download`),
+                      fileName: selectedFile.name,
+                      token: token ?? "",
+                    }).catch((error: unknown) => showNotice(error instanceof Error ? error.message : "Unable to open file.", true));
+                    return;
+                  }
+                  void fileTree.downloadFiles([selectedFile.id]).then(() => showNotice("File downloaded successfully.")).catch((error: unknown) => showNotice(error instanceof Error ? error.message : "Unable to download file.", true));
+                }}
                 onDownload={() => {
                   void fileTree.downloadFiles([fileTree.selectedFile!.id]).then(() => showNotice("File downloaded successfully.")).catch((error: unknown) => showNotice(error instanceof Error ? error.message : "Unable to download file.", true));
                 }}

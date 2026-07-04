@@ -149,6 +149,7 @@ export function useFileTree(workspaceId: string, token: string | null) {
     }
 
     await refreshTree();
+    void window.docvault?.pullSync().catch(() => undefined);
     return payload;
   };
 
@@ -169,6 +170,7 @@ export function useFileTree(workspaceId: string, token: string | null) {
       ...current,
       folders: updateFolderTree(current.folders, folderId, (folder) => ({ ...folder, name: payload.name! })),
     }));
+    void window.docvault?.pullSync().catch(() => undefined);
   };
 
   const renameFile = async (fileId: string, name: string) => {
@@ -199,6 +201,9 @@ export function useFileTree(workspaceId: string, token: string | null) {
       folders: updateFileTree(current.folders, fileId, (file) => ({ ...file, visibility })),
       rootFiles: current.rootFiles.map((file) => (file.id === fileId ? { ...file, visibility } : file)),
     }));
+    if (visibility === "public") {
+      await refreshTree(true);
+    }
   };
 
   const setFolderVisibility = async (folderId: string, visibility: Visibility) => {

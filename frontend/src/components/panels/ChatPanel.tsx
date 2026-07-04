@@ -13,12 +13,6 @@ type ChatPanelProps = {
   onSourcesFound?: (sources: AgentSource[], query: string) => void;
 };
 
-type AgentApproval = {
-  id: string;
-  actionName: string;
-  message: string;
-};
-
 type AgentSource = {
   fileId: string;
   fileName: string;
@@ -29,8 +23,6 @@ type ChatMessage = {
   role: "assistant" | "user";
   text: string;
   sources?: AgentSource[];
-  approval?: AgentApproval;
-  approvalStatus?: "pending" | "approved" | "denied" | "missing";
 };
 
 type ChatSession = {
@@ -40,13 +32,22 @@ type ChatSession = {
   updatedAt: string;
 };
 
+async function readApiJson<T>(response: Response, fallbackMessage: string): Promise<T> {
+  const text = await response.text();
+  if (!text) return {} as T;
+
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    throw new Error(response.ok ? fallbackMessage : `Server returned a non-JSON response (${response.status}).`);
+  }
+}
+
 function ChatPanel({
   width,
   onClose,
   activeWorkspaceId,
   attachedFileIds = [],
-  onToolCompleted,
-  onDownloadFiles,
   onSourcesFound,
 }: ChatPanelProps) {
   const { token } = useAuth();
@@ -83,7 +84,7 @@ function ChatPanel({
         headers: { Authorization: `Bearer ${token ?? ""}` },
         body: formData,
       });
-      const uploaded = (await response.json().catch(() => [])) as Array<{ id: string; name: string }> | { message?: string };
+      const uploaded = await readApiJson<Array<{ id: string; name: string }> | { message?: string }>(response, "Unable to attach files.");
       if (!response.ok || !Array.isArray(uploaded)) {
         throw new Error(Array.isArray(uploaded) ? "Unable to attach files." : uploaded.message ?? "Unable to attach files.");
       }
@@ -115,7 +116,7 @@ function ChatPanel({
     const response = await apiFetch("/api/ai/sessions", {
       headers: { Authorization: `Bearer ${token ?? ""}` },
     });
-    const data = (await response.json()) as ChatSession[] | { message?: string };
+    const data = await readApiJson<ChatSession[] | { message?: string }>(response, "Unable to load sessions.");
     if (!response.ok || !Array.isArray(data)) {
       throw new Error(Array.isArray(data) ? "Unable to load sessions." : data.message ?? "Unable to load sessions.");
     }
@@ -143,12 +144,12 @@ function ChatPanel({
       const response = await apiFetch(`/api/ai/sessions/${sessionId}/messages`, {
         headers: { Authorization: `Bearer ${token ?? ""}` },
       });
-      const data = (await response.json()) as ChatMessage[] | { message?: string };
+      const data = await readApiJson<ChatMessage[] | { message?: string }>(response, "Unable to load messages.");
       if (!response.ok || !Array.isArray(data)) {
         throw new Error(Array.isArray(data) ? "Unable to load messages." : data.message ?? "Unable to load messages.");
       }
       updateConversationId(sessionId);
-      setMessages(data.map((message) => ({ ...message, approvalStatus: message.approval ? "missing" : undefined })));
+      setMessages(data);
       setHistoryOpen(false);
     } catch (error) {
       setMessages((current) => [
@@ -162,75 +163,11 @@ function ChatPanel({
     }
   };
 
-  const decideApproval = async (messageId: string, approvalId: string, decision: "allow" | "deny") => {
-    setMessages((current) =>
-      current.map((message) =>
-        message.id === messageId
-          ? { ...message, approvalStatus: decision === "allow" ? "approved" : "denied" }
-          : message,
-      ),
-    );
-
-    try {
-      const response = await apiFetch(`/api/ai/approvals/${approvalId}/decide`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token ?? ""}`,
-        },
-        body: JSON.stringify({ decision }),
-      });
-
-      const data = (await response.json()) as {
-        answer?: string;
-        message?: string;
-        status?: "approved" | "denied" | "missing";
-        clientAction?: {
-          type: "download_files";
-          fileIds: string[];
-        };
-      };
-
-      if (!response.ok) {
-        throw new Error(data.message ?? "Unable to process approval.");
-      }
-
-      if (decision === "allow" && data.status === "approved") {
-        if (data.clientAction?.type === "download_files") {
-          await onDownloadFiles?.(data.clientAction.fileIds);
-        }
-        await onToolCompleted?.();
-      }
-
-      setMessages((current) => [
-        ...current.map((message) =>
-          message.id === messageId
-            ? { ...message, approvalStatus: data.status ?? message.approvalStatus }
-            : message,
-        ),
-        {
-          id: `assistant-approval-${Date.now()}`,
-          role: "assistant",
-          text: data.answer ?? "Approval processed.",
-        },
-      ]);
-    } catch (error) {
-      setMessages((current) => [
-        ...current,
-        {
-          id: `assistant-approval-error-${Date.now()}`,
-          role: "assistant",
-          text: error instanceof Error ? error.message : "Unable to process approval.",
-        },
-      ]);
-    }
-  };
-
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const value = text.trim();
-    const messageAttachedFileIds = [...new Set(attachedFileIds)];
     const attachmentIds = [...new Set(chatAttachments.map((file) => file.id))];
+    const messageAttachedFileIds = attachmentIds.length > 0 ? [] : [...new Set(attachedFileIds)];
     const totalAttachments = messageAttachedFileIds.length + attachmentIds.length;
     if (!value && totalAttachments === 0) {
       return;
@@ -242,6 +179,7 @@ function ChatPanel({
     };
     setMessages((current) => [...current, userMessage]);
     setText("");
+    setChatAttachments([]);
 
     try {
       const response = await apiFetch("/api/ai/chat", {
@@ -259,13 +197,12 @@ function ChatPanel({
         }),
       });
 
-      const data = (await response.json()) as {
+      const data = await readApiJson<{
         answer?: string;
         message?: string;
         conversationId?: string;
         sources?: AgentSource[];
-        approval?: AgentApproval;
-      };
+      }>(response, "Unable to contact DocVault AI.");
       if (!response.ok) {
         throw new Error(data.message ?? "DocVault AI is not available yet.");
       }
@@ -273,7 +210,6 @@ function ChatPanel({
       if (data.sources?.length) {
         onSourcesFound?.(data.sources, value);
       }
-      setChatAttachments([]);
 
       setMessages((current) => [
         ...current,
@@ -282,8 +218,6 @@ function ChatPanel({
           role: "assistant",
           text: data.answer ?? "DocVault AI did not return an answer.",
           sources: data.sources,
-          approval: data.approval,
-          approvalStatus: data.approval ? "pending" : undefined,
         },
       ]);
     } catch (error) {
@@ -390,38 +324,6 @@ function ChatPanel({
                     ))}
                   </div>
                 )}
-                {message.approval && (
-                  <div className="mt-3 rounded-xl border border-amber-200 bg-white p-3 text-gray-700">
-                    <div className="mb-2 flex items-start gap-2">
-                      <i className="ti ti-shield-check mt-0.5 text-sm text-[#c56a38]" />
-                      <p className="text-[11px] leading-relaxed">{message.approval.message}</p>
-                    </div>
-                    {message.approvalStatus === "pending" ? (
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          onClick={() => decideApproval(message.id, message.approval!.id, "allow")}
-                          className="h-8 rounded-lg bg-gray-950 px-3 text-[11px] font-medium text-white hover:bg-gray-800"
-                        >
-                          Allow
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => decideApproval(message.id, message.approval!.id, "deny")}
-                          className="h-8 rounded-lg border border-gray-200 px-3 text-[11px] font-medium text-gray-600 hover:bg-gray-100"
-                        >
-                          Deny
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="text-[11px] font-medium text-gray-400">
-                        {message.approvalStatus === "approved" && "Allowed"}
-                        {message.approvalStatus === "denied" && "Denied"}
-                        {message.approvalStatus === "missing" && "Expired"}
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
             </div>
           ))}
@@ -482,7 +384,7 @@ function ChatPanel({
             >
               <i className="ti ti-upload text-base" />
             </button>
-            <span className="ml-auto text-[10px] text-gray-400">Ask before edits</span>
+            <span className="ml-auto" />
             <button type="submit" className="grid h-8 w-8 place-items-center rounded-lg bg-[#c56a38] text-white hover:bg-[#ad5930]">
               <i className="ti ti-arrow-up text-base" />
             </button>

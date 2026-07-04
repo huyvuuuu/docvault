@@ -3,7 +3,7 @@ import type { FormEvent } from "react";
 import * as XLSX from "xlsx";
 import { fileTypeStyles } from "../../lib/constants";
 import type { DocFile } from "../../types/file";
-import { apiFetch, apiUrl } from "../../lib/api";
+import { apiFetch, apiHeaders, apiUrl } from "../../lib/api";
 
 type Note = {
   id: string;
@@ -15,13 +15,14 @@ type Note = {
 type PreviewPanelProps = {
   file: DocFile;
   onClose: () => void;
+  onOpen: () => void;
   onDownload: () => void;
   canDownload?: boolean;
 };
 
 type PreviewTab = "preview" | "metadata" | "notes";
 
-function PreviewPanel({ file, onClose, onDownload, canDownload = true }: PreviewPanelProps) {
+function PreviewPanel({ file, onClose, onOpen, onDownload, canDownload = true }: PreviewPanelProps) {
   const [activeTab, setActiveTab] = useState<PreviewTab>("preview");
   const [zoom, setZoom] = useState(100);
   const [notes, setNotes] = useState<Note[]>([]);
@@ -78,7 +79,7 @@ function PreviewPanel({ file, onClose, onDownload, canDownload = true }: Preview
               {tab === "notes" && notes.length > 0 ? <span className="ml-1 rounded-full bg-orange-100 px-1 text-[9px] text-orange-700">{notes.length}</span> : null}
             </button>
           ))}
-          {canDownload ? <button type="button" onClick={onDownload} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-gray-100" aria-label="Download to open" title="Download to open with an app">
+          {canDownload ? <button type="button" onClick={onOpen} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-gray-100" aria-label="Open with app" title="Open with app">
             <i className="ti ti-external-link text-sm" />
           </button> : null}
           {canDownload ? <button type="button" onClick={onDownload} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-gray-100" aria-label="Download">
@@ -145,17 +146,42 @@ function FilePreview({ file, zoom, setZoom }: { file: DocFile; zoom: number; set
 
 function PreviewContent({ file, zoom, typeStyle }: { file: DocFile; zoom: number; typeStyle: { icon: string; color: string; label: string } }) {
   const token = localStorage.getItem("docvault.session") ?? "";
-  const authHeaders = { Authorization: `Bearer ${token}` };
+  const authHeaders = apiHeaders({ Authorization: `Bearer ${token}` });
   const source = apiUrl(`/api/workspaces/files/${file.id}/content?token=${encodeURIComponent(token)}`);
   const previewSource = apiUrl(`/api/workspaces/files/${file.id}/preview?token=${encodeURIComponent(token)}`);
   const [text, setText] = useState("");
   useEffect(() => { if (file.type === "md") void fetch(source, { headers: authHeaders }).then((response) => response.text()).then(setText).catch(() => setText("Unable to read file.")); }, [file.type, source, token]);
   const frameStyle = { width: `${760 * (zoom / 100)}px`, height: `${860 * (zoom / 100)}px` };
   if (file.type === "pdf" || file.type === "docx" || file.type === "pptx") return <PdfPreview fileName={file.name} source={previewSource} style={frameStyle} />;
-  if (file.type === "png" || file.type === "jpg") return <img src={source} alt={file.name} className="border border-gray-200 bg-white shadow-sm" style={{ maxWidth: `${900 * (zoom / 100)}px` }} />;
+  if (file.type === "png" || file.type === "jpg") return <ImagePreview fileName={file.name} source={source} token={token} zoom={zoom} />;
   if (file.type === "md") return <pre className="whitespace-pre-wrap border border-gray-200 bg-white p-8 text-sm text-gray-800 shadow-sm" style={{ width: `${680 * (zoom / 100)}px`, minHeight: `${720 * (zoom / 100)}px` }}>{text}</pre>;
   if (file.type === "xlsx") return <ExcelPreview source={source} zoom={zoom} />;
   return <article className="grid place-items-center border border-gray-200 bg-white text-gray-950 shadow-sm" style={{ width: `${520 * (zoom / 100)}px`, minHeight: `${720 * (zoom / 100)}px` }}><div className="flex max-w-72 flex-col items-center gap-3 px-8 text-center"><i className={`ti ${typeStyle.icon} text-3xl ${typeStyle.color}`} /><p className="break-all text-sm font-medium">{file.name}</p><p className="text-xs text-gray-400">This format needs server-side conversion before it can be previewed.</p></div></article>;
+}
+
+function ImagePreview({ fileName, source, token, zoom }: { fileName: string; source: string; token: string; zoom: number }) {
+  const [imageUrl, setImageUrl] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let objectUrl: string | null = null;
+    setImageUrl(null);
+    setError(null);
+    void fetch(source, { headers: apiHeaders({ Authorization: `Bearer ${token}` }) }).then(async (response) => {
+      if (!response.ok) throw new Error("Unable to read image.");
+      objectUrl = URL.createObjectURL(await response.blob());
+      setImageUrl(objectUrl);
+    }).catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Unable to read image."));
+    return () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [source, token]);
+
+  if (error) {
+    return <div className="grid min-h-80 place-items-center border border-gray-200 bg-white px-8 text-center shadow-sm"><p className="text-xs text-red-600">{error}</p></div>;
+  }
+  if (!imageUrl) {
+    return <div className="grid min-h-80 place-items-center border border-gray-200 bg-white text-gray-400 shadow-sm"><i className="ti ti-loader-2 animate-spin text-lg" /></div>;
+  }
+  return <img src={imageUrl} alt={fileName} className="border border-gray-200 bg-white shadow-sm" style={{ maxWidth: `${900 * (zoom / 100)}px` }} />;
 }
 
 function PdfPreview({ fileName, source, style }: { fileName: string; source: string; style: { width: string; height: string } }) {
@@ -164,7 +190,7 @@ function PdfPreview({ fileName, source, style }: { fileName: string; source: str
   useEffect(() => {
     let objectUrl: string | null = null;
     setPreviewUrl(null); setError(null);
-    void fetch(source).then(async (response) => {
+    void fetch(source, { headers: apiHeaders() }).then(async (response) => {
       if (!response.ok) {
         const body = (await response.json().catch(() => ({}))) as { message?: string };
         throw new Error(body.message ?? "Unable to create preview.");
@@ -185,7 +211,7 @@ function ExcelPreview({ source, zoom }: { source: string; zoom: number }) {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     setSheets([]); setActiveSheet(0); setError(null);
-    void fetch(source).then(async (response) => {
+    void fetch(source, { headers: apiHeaders() }).then(async (response) => {
       if (!response.ok) throw new Error("Unable to read workbook.");
       const workbook = XLSX.read(await response.arrayBuffer(), { type: "array" });
       setSheets(workbook.SheetNames.map((name) => ({ name, rows: XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], { header: 1, defval: "" }).slice(0, 300) })));

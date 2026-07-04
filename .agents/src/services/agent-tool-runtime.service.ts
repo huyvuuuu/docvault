@@ -5,7 +5,6 @@ import type {
   AgentChatResponse,
   AgentToolAction,
 } from "../types/agent.js";
-import { randomUUID } from "node:crypto";
 import { generateAnswer } from "./llm.service.js";
 
 type Intent = "search_documents" | "action_requires_approval" | "general_chat";
@@ -56,7 +55,7 @@ const toolMenu = [
   },
   {
     name: "prepare_action",
-    description: "Use for actions that may change data: move, rename, delete, restore, send, download, set public/private, or request workspace access. This must ask for approval before execution.",
+    description: "Use for actions that may change data: move, rename, delete, restore, send, download, set public/private, or request workspace access. Direct execution from chat is disabled.",
     changesData: true,
   },
 ] as const;
@@ -109,9 +108,20 @@ function answerCurrentDateQuestion(message: string): string | null {
   return `Hôm nay là ${weekday}, ngày ${day} tháng ${month} năm ${year}.`;
 }
 
+function answerCurrentDateQuestionClean(message: string): string | null {
+  const normalized = normalizeIntentText(message);
+  const mentionsToday = /(hom nay|today|ngay hien tai|ngay hom nay)/i.test(normalized);
+  const asksDate = /(ngay bao nhieu|ngay may|ngay nao|date|hom nay la ngay|bao nhieu)/i.test(normalized);
+
+  if (!mentionsToday || !asksDate) return null;
+
+  const { weekday, day, month, year } = bangkokDateParts();
+  return `Hom nay la ${weekday}, ngay ${day} thang ${month} nam ${year}.`;
+}
+
 function fallbackToolDecision(message: string): ToolDecision {
   const intent = classifyIntent(message);
-  const dateAnswer = answerCurrentDateQuestion(message);
+  const dateAnswer = answerCurrentDateQuestionClean(message);
 
   if (dateAnswer) return { tool: "get_current_date", reason: "The user asked for the current date." };
   if (intent === "action_requires_approval") return { tool: "prepare_action", reason: "The user requested a data-changing action." };
@@ -327,7 +337,7 @@ function buildAction(request: AgentChatRequest): { action: AgentToolAction; acti
 
 export async function chat(request: AgentChatRequest): Promise<AgentChatResponse> {
   const toolDecision = await chooseTool(request);
-  const currentDateAnswer = answerCurrentDateQuestion(request.message);
+  const currentDateAnswer = answerCurrentDateQuestionClean(request.message);
 
   if (toolDecision.tool === "get_current_date" && currentDateAnswer) {
     return {
@@ -338,33 +348,19 @@ export async function chat(request: AgentChatRequest): Promise<AgentChatResponse
 
   if (toolDecision.tool === "prepare_action") {
     const built = buildAction(request);
-    if (!built) {
-      return {
-        answer: [
-          "I understand this is an action that needs approval.",
-          "Select the target file/folder and include required details such as a recipient DVT code or a new name, then ask again.",
-        ].join(" "),
-      };
-    }
-
-    const approvalId = randomUUID();
-    pendingApprovals.set(approvalId, {
-      id: approvalId,
-      userId: request.user.id,
-      actionName: built.actionName,
-      message: request.message,
-      action: built.action,
-      createdAt: Date.now(),
-    });
-
     return {
-      answer: "I prepared the action. Please approve it before I change your data.",
-      approval: {
-        id: approvalId,
-        actionName: built.actionName,
-        message: built.message,
-        action: built.action,
-      },
+      answer: built
+        ? `Minh hieu ban muon ${built.actionName.toLowerCase()}, nhung thao tac truc tiep trong chat dang duoc tat. Hay dung nut thao tac tuong ung tren giao dien de thuc hien.`
+        : "Minh hieu day la thao tac co the thay doi du lieu, nhung thao tac truc tiep trong chat dang duoc tat. Hay chon file/thu muc roi dung nut tren giao dien.",
+    };
+  }
+
+  if (false) {
+    const built = buildAction(request)!;
+    return {
+      answer: built
+        ? `Mình hiểu bạn muốn ${built.actionName.toLowerCase()}, nhưng mình đã tắt luồng approval/thao tác trực tiếp trong chat. Bạn hãy dùng nút thao tác tương ứng trên giao diện để thực hiện.`
+        : "Mình hiểu đây là thao tác có thể thay đổi dữ liệu, nhưng luồng approval/thao tác trực tiếp trong chat đã được tắt. Bạn hãy chọn file/thư mục rồi dùng nút trên giao diện.",
     };
   }
 
@@ -382,8 +378,15 @@ export async function chat(request: AgentChatRequest): Promise<AgentChatResponse
     "Do not claim that you searched files unless tool results are provided.",
   ].join(" ");
 
-  const searchContext = request.searchResults?.length
-    ? request.searchResults
+  const attachedIdSet = new Set(request.attachedFileIds.filter(Boolean));
+  const hasExplicitAttachments = attachedIdSet.size > 0 || Boolean(request.attachmentContexts?.length);
+  const effectiveSearchResults = hasExplicitAttachments && attachedIdSet.size > 0
+    ? (request.searchResults ?? []).filter((item) => attachedIdSet.has(item.id))
+    : request.searchResults ?? [];
+  const answerSearchResults = prioritizeSearchResultsForAnswer(effectiveSearchResults);
+
+  const searchContext = answerSearchResults.length
+    ? answerSearchResults
       .map((item, index) => [
         `${index + 1}. ${item.itemType}: ${item.name} (${item.fileType ?? "folder"}, ${item.visibility}, match: ${item.matchType ?? "name"}, id: ${item.id})`,
         item.snippet ? `Snippet: ${item.snippet}` : "",
@@ -393,22 +396,25 @@ export async function chat(request: AgentChatRequest): Promise<AgentChatResponse
   const attachmentContext = request.attachmentContexts?.length
     ? request.attachmentContexts
       .map((attachment, index) => [
-        `Attachment ${index + 1}: ${attachment.name} (temporary chat file, id: ${attachment.id})`,
+        `Attachment ${index + 1}: ${attachment.name} (explicitly attached file, id: ${attachment.id})`,
         attachment.text,
       ].join("\n"))
       .join("\n\n---\n\n")
-    : "No temporary chat attachments.";
+    : "No explicit chat attachments.";
 
   const workspaceNote = intent === "search_documents"
     ? [
       `The user is asking about documents. Active workspace id: ${request.activeWorkspaceId}.`,
       `Attached item ids: ${request.attachedFileIds.join(", ") || "none"}.`,
-      `Temporary chat attachments:\n${attachmentContext}`,
-      `Search results:\n${searchContext}`,
+      hasExplicitAttachments
+        ? "The user attached explicit file context. Use only those attachments unless the user clearly asks to search the workspace."
+        : "No explicit attachment was provided; use search results if they are relevant.",
+      `Explicit attachments:\n${attachmentContext}`,
+      hasExplicitAttachments ? "" : `Search results:\n${searchContext}`,
     ].join("\n")
     : [
       `Active workspace id: ${request.activeWorkspaceId}.`,
-      `Temporary chat attachments:\n${attachmentContext}`,
+      `Explicit attachments:\n${attachmentContext}`,
     ].join("\n");
 
   const history = request.history?.length
@@ -426,11 +432,27 @@ export async function chat(request: AgentChatRequest): Promise<AgentChatResponse
   return {
     answer,
     conversationId: request.conversationId,
-    sources: request.searchResults?.filter((item) => item.itemType === "file").map((item) => ({
-      fileId: item.id,
-      fileName: item.name,
-    })),
+    sources: uniqueSources([
+      ...answerSearchResults
+        .filter((item) => item.itemType === "file")
+        .map((item) => ({ fileId: item.id, fileName: item.name })),
+      ...(request.attachmentContexts ?? []).map((item) => ({ fileId: item.id, fileName: item.name })),
+    ]),
   };
+}
+
+function prioritizeSearchResultsForAnswer(
+  results: NonNullable<AgentChatRequest["searchResults"]>,
+): NonNullable<AgentChatRequest["searchResults"]> {
+  const contentMatches = results.filter((item) => item.matchType === "content");
+  const source = contentMatches.length ? contentMatches : results;
+  return source.slice(0, 5);
+}
+
+function uniqueSources(sources: Array<{ fileId: string; fileName: string }>): Array<{ fileId: string; fileName: string }> {
+  const unique = new Map<string, { fileId: string; fileName: string }>();
+  sources.forEach((source) => unique.set(source.fileId, source));
+  return [...unique.values()];
 }
 
 export async function decideApproval(

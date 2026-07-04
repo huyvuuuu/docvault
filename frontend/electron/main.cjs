@@ -1,5 +1,6 @@
 const { app, BrowserWindow, ipcMain, shell } = require("electron");
 const fs = require("node:fs");
+const http = require("node:http");
 const path = require("node:path");
 
 const isDev = !app.isPackaged;
@@ -10,7 +11,9 @@ let syncPulling = false;
 let syncSession = null;
 let syncUserRootPath = "";
 let syncFolderPath = "";
+let ownSyncFolderPath = "";
 let pendingAuthToken = "";
+let authCallbackServer = null;
 const pendingUploads = new Map();
 const uploadedFingerprints = new Map();
 
@@ -37,6 +40,15 @@ function loadApp(window) {
   }
 }
 
+function loadAuthCallback(window, token) {
+  const callbackPath = `/auth/callback?token=${encodeURIComponent(token)}`;
+  if (isDev) {
+    void window.loadURL(`${appUrl()}${callbackPath}`);
+  } else {
+    void window.loadFile(path.join(__dirname, "../dist/index.html"), { hash: callbackPath });
+  }
+}
+
 function deliverAuthToken(token) {
   if (!token) return;
   pendingAuthToken = token;
@@ -45,10 +57,54 @@ function deliverAuthToken(token) {
   }
   mainWindow.show();
   mainWindow.focus();
-  mainWindow.webContents.once("did-finish-load", () => {
-    mainWindow?.webContents.send("auth-token", pendingAuthToken);
+  loadAuthCallback(mainWindow, token);
+}
+
+function stopAuthCallbackServer() {
+  if (!authCallbackServer) return;
+  authCallbackServer.close();
+  authCallbackServer = null;
+}
+
+function startAuthCallbackServer() {
+  stopAuthCallbackServer();
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((request, response) => {
+      try {
+        const requestUrl = new URL(request.url || "/", "http://127.0.0.1");
+        if (requestUrl.pathname !== "/auth/callback") {
+          response.writeHead(404).end("Not found");
+          return;
+        }
+        const token = requestUrl.searchParams.get("token") || "";
+        deliverAuthToken(token);
+        response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+        response.end(`<!doctype html>
+<html>
+  <head><meta charset="utf-8" /><title>DocVault signed in</title></head>
+  <body style="font-family: system-ui, sans-serif; display: grid; min-height: 100vh; place-items: center; margin: 0;">
+    <main style="text-align: center;">
+      <h1>DocVault signed in</h1>
+      <p>You can return to DocVault now.</p>
+    </main>
+  </body>
+</html>`);
+        setTimeout(stopAuthCallbackServer, 800);
+      } catch {
+        response.writeHead(500).end("Unable to complete DocVault sign in.");
+      }
+    });
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      authCallbackServer = server;
+      const address = server.address();
+      if (!address || typeof address === "string") {
+        reject(new Error("Unable to start local auth callback."));
+        return;
+      }
+      resolve(`http://127.0.0.1:${address.port}/auth/callback`);
+    });
   });
-  loadApp(mainWindow);
 }
 
 function handleProtocolUrl(url) {
@@ -59,6 +115,32 @@ function handleProtocolUrl(url) {
   } catch {
     // Ignore non-url command line arguments.
   }
+}
+
+function apiHeaders(headers = {}) {
+  return { ...headers, "ngrok-skip-browser-warning": "true" };
+}
+
+function pollDesktopAuth(origin, requestId) {
+  const startedAt = Date.now();
+  const poll = async () => {
+    try {
+      const response = await fetch(`${origin}/api/auth/desktop/${encodeURIComponent(requestId)}`, {
+        headers: apiHeaders(),
+      });
+      if (response.ok) {
+        const body = await response.json();
+        if (body?.status === "complete" && body.token) {
+          deliverAuthToken(body.token);
+          return;
+        }
+      }
+    } catch {
+      // Keep polling for a short window; the browser auth flow can take time.
+    }
+    if (Date.now() - startedAt < 5 * 60_000) setTimeout(poll, 1000);
+  };
+  setTimeout(poll, 1000);
 }
 
 function sendSyncEvent(event) {
@@ -103,7 +185,7 @@ async function uploadLocalFile(filePath) {
     formData.append("relativePaths", relativePath);
     const response = await fetch(`${syncSession.apiBaseUrl}/api/workspaces/${syncSession.workspaceId}/uploads`, {
       method: "POST",
-      headers: { Authorization: `Bearer ${syncSession.token}` },
+      headers: apiHeaders({ Authorization: `Bearer ${syncSession.token}` }),
       body: formData,
     });
     if (!response.ok) {
@@ -143,7 +225,7 @@ async function pullFileFromServer(file, relativePath) {
   }
 
   const response = await fetch(`${syncSession.apiBaseUrl}/api/workspaces/files/${file.id}/download`, {
-    headers: { Authorization: `Bearer ${syncSession.token}` },
+    headers: apiHeaders({ Authorization: `Bearer ${syncSession.token}` }),
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
@@ -155,13 +237,32 @@ async function pullFileFromServer(file, relativePath) {
   sendSyncEvent({ type: "downloaded", path: relativePath });
 }
 
+async function openRemoteFileWithApp({ url, fileName, token }) {
+  const response = await fetch(String(url), {
+    headers: apiHeaders({ Authorization: `Bearer ${token || ""}` }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.message || `Unable to open file (${response.status})`);
+  }
+
+  const tempDirectory = path.join(app.getPath("temp"), "DocVault", "open");
+  fs.mkdirSync(tempDirectory, { recursive: true });
+  const filePath = path.join(tempDirectory, safePathSegment(fileName || "document"));
+  fs.writeFileSync(filePath, Buffer.from(await response.arrayBuffer()));
+
+  const openError = await shell.openPath(filePath);
+  if (openError) throw new Error(openError);
+  return { path: filePath };
+}
+
 async function pullTreeFromServer() {
   if (!syncSession || !syncFolderPath) return;
   if (syncPulling) return;
   syncPulling = true;
   try {
     const response = await fetch(`${syncSession.apiBaseUrl}/api/workspaces/${syncSession.workspaceId}/tree`, {
-      headers: { Authorization: `Bearer ${syncSession.token}` },
+      headers: apiHeaders({ Authorization: `Bearer ${syncSession.token}` }),
     });
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
@@ -217,6 +318,7 @@ function logoutSync() {
   syncUserRootPath = userRootPath;
   removeCurrentUserSyncFolder();
   syncUserRootPath = "";
+  ownSyncFolderPath = "";
 }
 
 function startSync(session) {
@@ -237,6 +339,7 @@ function startSync(session) {
     syncFolderPath = path.join(syncUserRootPath, "Shared", `${ownerCode} - ${workspaceFolderName}`);
   } else {
     syncFolderPath = path.join(syncUserRootPath, workspaceFolderName);
+    ownSyncFolderPath = syncFolderPath;
   }
   fs.mkdirSync(syncFolderPath, { recursive: true });
   scanExistingFiles(syncFolderPath);
@@ -332,10 +435,22 @@ ipcMain.handle("auth:take-token", () => {
   pendingAuthToken = "";
   return token;
 });
-ipcMain.handle("auth:open-external", (_event, url) => {
+ipcMain.handle("auth:open-external", async (_event, url) => {
   try {
     const parsed = new URL(String(url));
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+    if (parsed.pathname.endsWith("/api/auth/google")) {
+      const response = await fetch(`${parsed.origin}/api/auth/desktop/start`, { method: "POST", headers: apiHeaders() });
+      if (response.ok) {
+        const body = await response.json();
+        if (body?.authUrl && body?.requestId) {
+          pollDesktopAuth(parsed.origin, body.requestId);
+          void shell.openExternal(body.authUrl);
+          return true;
+        }
+      }
+      parsed.searchParams.set("desktopCallback", await startAuthCallbackServer());
+    }
     void shell.openExternal(parsed.toString());
     return true;
   } catch {
@@ -348,14 +463,16 @@ ipcMain.handle("auth:logout", () => {
   return true;
 });
 ipcMain.handle("sync:open", () => {
-  if (!syncFolderPath) return false;
-  void shell.openPath(syncFolderPath);
+  const folderPath = ownSyncFolderPath || syncFolderPath;
+  if (!folderPath) return false;
+  void shell.openPath(folderPath);
   return true;
 });
 ipcMain.handle("sync:pull", async () => {
   await pullTreeFromServer();
   return true;
 });
+ipcMain.handle("file:open-with-app", async (_event, payload) => openRemoteFileWithApp(payload));
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();

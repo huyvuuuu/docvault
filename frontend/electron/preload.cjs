@@ -27,6 +27,9 @@ contextBridge.exposeInMainWorld("docvault", {
   pullSync() {
     return ipcRenderer.invoke("sync:pull");
   },
+  openFileWithApp(payload) {
+    return ipcRenderer.invoke("file:open-with-app", payload);
+  },
   onSyncEvent(callback) {
     const listener = (_event, event) => callback(event);
     ipcRenderer.on("sync:event", listener);
