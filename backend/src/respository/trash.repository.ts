@@ -1,0 +1,100 @@
+import { randomUUID } from "node:crypto";
+import { db } from "../db/database";
+
+export type TrashItemRecord = {
+  id: string;
+  workspace_id: string;
+  item_type: "file" | "folder";
+  item_id: string;
+  deleted_at: string;
+  name: string;
+  file_type: string | null;
+};
+
+const findTrashItemsStatement = db.prepare(`
+  SELECT t.id, t.workspace_id, t.item_type, t.item_id, t.deleted_at, f.name, f.file_type
+  FROM trash_items t JOIN files f ON t.item_type = 'file' AND f.id = t.item_id
+  WHERE t.workspace_id = ? AND f.deleted_at IS NOT NULL
+  UNION ALL
+  SELECT t.id, t.workspace_id, t.item_type, t.item_id, t.deleted_at, folders.name, NULL
+  FROM trash_items t JOIN folders ON t.item_type = 'folder' AND folders.id = t.item_id
+  WHERE t.workspace_id = ? AND folders.deleted_at IS NOT NULL
+  ORDER BY 5 DESC
+`);
+const findTrashItemStatement = db.prepare("SELECT * FROM trash_items WHERE id = ?");
+const insertTrashItemStatement = db.prepare(`
+  INSERT OR IGNORE INTO trash_items (id, workspace_id, item_type, item_id, deleted_by, auto_delete_at)
+  VALUES (@id, @workspaceId, @itemType, @itemId, @deletedBy, datetime('now', '+30 days'))
+`);
+const deleteTrashItemStatement = db.prepare("DELETE FROM trash_items WHERE id = ?");
+const restoreFileStatement = db.prepare("UPDATE files SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
+const restoreFolderStatement = db.prepare(`
+  WITH RECURSIVE descendants(id) AS (
+    SELECT id FROM folders WHERE id = ?
+    UNION ALL
+    SELECT folders.id FROM folders JOIN descendants ON folders.parent_folder_id = descendants.id
+  )
+  UPDATE folders SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE id IN (SELECT id FROM descendants)
+`);
+const restoreFolderFilesStatement = db.prepare(`
+  WITH RECURSIVE descendants(id) AS (
+    SELECT id FROM folders WHERE id = ?
+    UNION ALL
+    SELECT folders.id FROM folders JOIN descendants ON folders.parent_folder_id = descendants.id
+  )
+  UPDATE files SET deleted_at = NULL, updated_at = CURRENT_TIMESTAMP WHERE folder_id IN (SELECT id FROM descendants)
+`);
+const fileStorageStatement = db.prepare("SELECT storage_path FROM files WHERE id = ?");
+const folderStorageStatement = db.prepare(`
+  WITH RECURSIVE descendants(id) AS (
+    SELECT id FROM folders WHERE id = ?
+    UNION ALL
+    SELECT folders.id FROM folders JOIN descendants ON folders.parent_folder_id = descendants.id
+  )
+  SELECT storage_path FROM files WHERE folder_id IN (SELECT id FROM descendants)
+`);
+const deleteFileStatement = db.prepare("DELETE FROM files WHERE id = ?");
+const deleteFolderFilesStatement = db.prepare(`
+  WITH RECURSIVE descendants(id) AS (
+    SELECT id FROM folders WHERE id = ?
+    UNION ALL
+    SELECT folders.id FROM folders JOIN descendants ON folders.parent_folder_id = descendants.id
+  )
+  DELETE FROM files WHERE folder_id IN (SELECT id FROM descendants)
+`);
+const deleteFolderStatement = db.prepare("DELETE FROM folders WHERE id = ?");
+
+export function createTrashItem(workspaceId: string, itemType: "file" | "folder", itemId: string, deletedBy: string): void {
+  insertTrashItemStatement.run({ id: randomUUID(), workspaceId, itemType, itemId, deletedBy });
+}
+
+export function findTrashItems(workspaceId: string): TrashItemRecord[] {
+  return findTrashItemsStatement.all(workspaceId, workspaceId) as TrashItemRecord[];
+}
+
+export function restoreTrashItem(trashId: string): TrashItemRecord | undefined {
+  const item = findTrashItemStatement.get(trashId) as Omit<TrashItemRecord, "name" | "file_type"> | undefined;
+  if (!item) return undefined;
+  const restore = db.transaction(() => {
+    if (item.item_type === "file") restoreFileStatement.run(item.item_id);
+    else { restoreFolderStatement.run(item.item_id); restoreFolderFilesStatement.run(item.item_id); }
+    deleteTrashItemStatement.run(item.id);
+  });
+  restore();
+  return { ...item, name: "", file_type: null };
+}
+
+export function permanentlyDeleteTrashItem(trashId: string): string[] | undefined {
+  const item = findTrashItemStatement.get(trashId) as Omit<TrashItemRecord, "name" | "file_type"> | undefined;
+  if (!item) return undefined;
+  const paths = (item.item_type === "file" ? [fileStorageStatement.get(item.item_id)] : folderStorageStatement.all(item.item_id))
+    .map((record) => (record as { storage_path?: string } | undefined)?.storage_path)
+    .filter((value): value is string => Boolean(value));
+  const purge = db.transaction(() => {
+    if (item.item_type === "file") deleteFileStatement.run(item.item_id);
+    else { deleteFolderFilesStatement.run(item.item_id); deleteFolderStatement.run(item.item_id); }
+    deleteTrashItemStatement.run(item.id);
+  });
+  purge();
+  return paths;
+}

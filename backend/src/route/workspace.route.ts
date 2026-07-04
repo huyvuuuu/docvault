@@ -1,0 +1,12 @@
+import { Router } from "express";
+import { accessible, createRequest, incomingRequests, leaveAccessible, reviewRequest, revokeMember, sharedMembers, updateMember } from "../controller/workspace.controller";
+const workspaceRouter = Router();
+workspaceRouter.post("/requests", createRequest);
+workspaceRouter.get("/requests/incoming", incomingRequests);
+workspaceRouter.patch("/requests/:requestId", reviewRequest);
+workspaceRouter.get("/accessible", accessible);
+workspaceRouter.delete("/accessible/:workspaceId", leaveAccessible);
+workspaceRouter.get("/members", sharedMembers);
+workspaceRouter.patch("/members/:memberId", updateMember);
+workspaceRouter.delete("/members/:memberId", revokeMember);
+export default workspaceRouter;
