@@ -9,15 +9,46 @@ export type TrashItemRecord = {
   deleted_at: string;
   name: string;
   file_type: string | null;
+  relative_path: string;
 };
 
 const findTrashItemsStatement = db.prepare(`
-  SELECT t.id, t.workspace_id, t.item_type, t.item_id, t.deleted_at, f.name, f.file_type
+  WITH RECURSIVE folder_paths(id, parent_folder_id, path) AS (
+    SELECT id, parent_folder_id, name
+    FROM folders
+    WHERE workspace_id = ? AND parent_folder_id IS NULL
+    UNION ALL
+    SELECT folders.id, folders.parent_folder_id, folder_paths.path || '/' || folders.name
+    FROM folders JOIN folder_paths ON folders.parent_folder_id = folder_paths.id
+    WHERE folders.workspace_id = ?
+  )
+  SELECT
+    t.id,
+    t.workspace_id,
+    t.item_type,
+    t.item_id,
+    t.deleted_at,
+    f.name,
+    f.file_type,
+    CASE
+      WHEN folder_paths.path IS NULL THEN f.name
+      ELSE folder_paths.path || '/' || f.name
+    END AS relative_path
   FROM trash_items t JOIN files f ON t.item_type = 'file' AND f.id = t.item_id
+  LEFT JOIN folder_paths ON folder_paths.id = f.folder_id
   WHERE t.workspace_id = ? AND f.deleted_at IS NOT NULL
   UNION ALL
-  SELECT t.id, t.workspace_id, t.item_type, t.item_id, t.deleted_at, folders.name, NULL
+  SELECT
+    t.id,
+    t.workspace_id,
+    t.item_type,
+    t.item_id,
+    t.deleted_at,
+    folders.name,
+    NULL,
+    COALESCE(folder_paths.path, folders.name) AS relative_path
   FROM trash_items t JOIN folders ON t.item_type = 'folder' AND folders.id = t.item_id
+  LEFT JOIN folder_paths ON folder_paths.id = folders.id
   WHERE t.workspace_id = ? AND folders.deleted_at IS NOT NULL
   ORDER BY 5 DESC
 `);
@@ -69,7 +100,7 @@ export function createTrashItem(workspaceId: string, itemType: "file" | "folder"
 }
 
 export function findTrashItems(workspaceId: string): TrashItemRecord[] {
-  return findTrashItemsStatement.all(workspaceId, workspaceId) as TrashItemRecord[];
+  return findTrashItemsStatement.all(workspaceId, workspaceId, workspaceId, workspaceId) as TrashItemRecord[];
 }
 
 export function restoreTrashItem(trashId: string): TrashItemRecord | undefined {
@@ -81,7 +112,7 @@ export function restoreTrashItem(trashId: string): TrashItemRecord | undefined {
     deleteTrashItemStatement.run(item.id);
   });
   restore();
-  return { ...item, name: "", file_type: null };
+  return { ...item, name: "", file_type: null, relative_path: "" };
 }
 
 export function permanentlyDeleteTrashItem(trashId: string): string[] | undefined {

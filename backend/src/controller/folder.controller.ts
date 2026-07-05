@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import { FolderError, createWorkspaceFolder, deleteWorkspaceFolder, updateWorkspaceFolder } from "../service/folder.service";
+import { FolderError, createWorkspaceFolder, deleteWorkspaceFolder, ensureWorkspaceFolderPath, updateWorkspaceFolder } from "../service/folder.service";
 import { getAuthenticatedUser } from "../middlewares/auth.middleware";
 import { requireWorkspaceOwner } from "../service/permission.service";
 import { findFolderById } from "../respository/folder.repository";
@@ -35,6 +35,45 @@ export function createFolder(request: Request, response: Response): void {
     }
 
     response.status(500).json({ message: "Unable to create folder." });
+  }
+}
+
+export function ensureFolderPath(request: Request, response: Response): void {
+  try {
+    const userId = getAuthenticatedUser(request).id;
+    const workspaceId = Array.isArray(request.params.workspaceId)
+      ? request.params.workspaceId[0]
+      : request.params.workspaceId;
+    requireWorkspaceOwner(userId, workspaceId);
+    const folder = ensureWorkspaceFolderPath({
+      workspaceId,
+      relativePath: request.body.relativePath,
+      parentFolderId: request.body.parentFolderId,
+      userId,
+    });
+
+    if (!folder) {
+      response.status(204).end();
+      return;
+    }
+
+    response.status(201).json({
+      id: folder.id,
+      name: folder.name,
+      parentFolderId: folder.parent_folder_id,
+      date: formatDisplayDate(folder.created_at),
+      visibility: folder.visibility,
+      defaultOpen: false,
+      files: [],
+      children: [],
+    });
+  } catch (error) {
+    if (error instanceof FolderError) {
+      response.status(error.statusCode).json({ message: error.message });
+      return;
+    }
+
+    response.status(500).json({ message: "Unable to sync folder." });
   }
 }
 

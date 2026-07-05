@@ -3,7 +3,7 @@ import { apiFetch } from "../lib/api";
 import type { FileType } from "../types/file";
 
 
-export type TrashItem = { id: string; item_type: "file" | "folder"; item_id: string; name: string; file_type: FileType | null; deleted_at: string };
+export type TrashItem = { id: string; item_type: "file" | "folder"; item_id: string; name: string; file_type: FileType | null; deleted_at: string; relative_path?: string };
 
 export function useTrash(workspaceId: string, token: string | null) {
   const [items, setItems] = useState<TrashItem[]>([]);

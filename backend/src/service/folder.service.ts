@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createFolder, findFolderById, findFoldersByWorkspace, moveFolder, renameFolder, softDeleteFolder, updateFolderVisibility, workspaceExists } from "../respository/folder.repository";
+import { createFolder, findChildFolder, findFolderById, findFoldersByWorkspace, moveFolder, renameFolder, softDeleteFolder, updateFolderVisibility, workspaceExists } from "../respository/folder.repository";
 import type { FolderRecord } from "../types/folder";
 import { createTrashItem } from "../respository/trash.repository";
 
@@ -34,6 +34,57 @@ export function createWorkspaceFolder({ workspaceId, name, parentFolderId, userI
     name: name.trim(),
     createdBy: userId,
   });
+}
+
+export function ensureWorkspaceFolderPath({
+  workspaceId,
+  relativePath,
+  parentFolderId,
+  userId,
+}: {
+  workspaceId: string;
+  relativePath: unknown;
+  parentFolderId: unknown;
+  userId: string;
+}): FolderRecord | null {
+  if (!workspaceExists(workspaceId)) {
+    throw new FolderError(404, "Workspace not found.");
+  }
+
+  const cleanParentFolderId = typeof parentFolderId === "string" && parentFolderId ? parentFolderId : null;
+  if (cleanParentFolderId) {
+    const parentFolder = findFolderById(cleanParentFolderId);
+    if (!parentFolder || parentFolder.workspace_id !== workspaceId) {
+      throw new FolderError(400, "Parent folder does not belong to this workspace.");
+    }
+  }
+
+  if (typeof relativePath !== "string" || !relativePath.trim()) {
+    return cleanParentFolderId ? findFolderById(cleanParentFolderId) ?? null : null;
+  }
+
+  const segments = relativePath
+    .replaceAll("\\", "/")
+    .split("/")
+    .map((segment) => segment.trim())
+    .filter(Boolean);
+
+  let currentParentId: string | null = cleanParentFolderId;
+  let lastFolder: FolderRecord | null = null;
+
+  for (const segment of segments) {
+    const existing = findChildFolder(workspaceId, currentParentId, segment);
+    lastFolder = existing ?? createFolder({
+      id: randomUUID(),
+      workspaceId,
+      parentFolderId: currentParentId,
+      name: segment,
+      createdBy: userId,
+    });
+    currentParentId = lastFolder.id;
+  }
+
+  return lastFolder;
 }
 
 export class FolderError extends Error {

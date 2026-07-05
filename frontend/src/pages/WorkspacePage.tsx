@@ -203,6 +203,7 @@ function WorkspacePage() {
         void fileTree.refreshTree(true);
       }
       if (event.type === "downloaded") showNotice(`Downloaded ${event.path ?? "file"} to sync folder.`);
+      if (event.type === "deleted") showNotice(`Removed ${event.path ?? "item"} from sync folder.`);
       if (event.type === "pulled") showNotice("Sync folder is up to date.");
       if (event.type === "error") showNotice(event.message ?? "Local sync failed.", true);
     });
@@ -323,6 +324,7 @@ function WorkspacePage() {
               await fileTree.deleteItems(ids);
               multiSelect.clearChecked();
               await trash.load();
+              void window.docvault?.pullSync().catch(() => undefined);
               showNotice(`${ids.length} item${ids.length === 1 ? "" : "s"} moved to Trash.`);
             }}
             onSend={openSend}

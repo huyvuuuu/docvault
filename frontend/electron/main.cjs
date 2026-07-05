@@ -16,6 +16,10 @@ let pendingAuthToken = "";
 let authCallbackServer = null;
 const pendingUploads = new Map();
 const uploadedFingerprints = new Map();
+let serverFilePaths = new Set();
+let serverFolderPaths = new Set();
+let serverFilePathMap = new Map();
+let serverFolderPathMap = new Map();
 
 if (isDev && process.platform === "win32") {
   app.setAsDefaultProtocolClient("docvault", process.execPath, [path.resolve(process.argv[1])]);
@@ -151,17 +155,135 @@ function normalizeRelativePath(filePath) {
   return path.relative(syncFolderPath, filePath).split(path.sep).join("/");
 }
 
+function canonicalRelativePath(relativePath) {
+  return String(relativePath)
+    .replaceAll("\\", "/")
+    .split("/")
+    .filter(Boolean)
+    .join("/")
+    .toLowerCase();
+}
+
+function setServerPathState(fileMap, folderMap) {
+  serverFilePathMap = fileMap;
+  serverFolderPathMap = folderMap;
+  serverFilePaths = new Set(fileMap.keys());
+  serverFolderPaths = new Set(folderMap.keys());
+}
+
+function syncStatePath() {
+  if (!syncSession?.userCode || !syncSession?.workspaceId) return "";
+  return path.join(
+    app.getPath("userData"),
+    "sync-state",
+    safePathSegment(syncSession.userCode),
+    `${safePathSegment(syncSession.workspaceId)}.json`,
+  );
+}
+
+function validPathEntries(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry) => Array.isArray(entry)
+    && typeof entry[0] === "string"
+    && typeof entry[1] === "string"
+    && entry[0]
+    && entry[1]);
+}
+
+function loadSyncState() {
+  const filePath = syncStatePath();
+  if (!filePath || !fs.existsSync(filePath)) {
+    setServerPathState(new Map(), new Map());
+    return;
+  }
+  try {
+    const state = JSON.parse(fs.readFileSync(filePath, "utf8"));
+    setServerPathState(
+      new Map(validPathEntries(state.files)),
+      new Map(validPathEntries(state.folders)),
+    );
+  } catch {
+    setServerPathState(new Map(), new Map());
+  }
+}
+
+function saveSyncState() {
+  const filePath = syncStatePath();
+  if (!filePath) return;
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify({
+    files: [...serverFilePathMap.entries()],
+    folders: [...serverFolderPathMap.entries()],
+  }));
+}
+
 function fingerprint(stat) {
   return `${stat.size}:${Math.round(stat.mtimeMs)}`;
 }
 
-function scheduleUpload(filePath) {
-  if (!syncSession || !syncFolderPath || !filePath.startsWith(syncFolderPath)) return;
-  if (pendingUploads.has(filePath)) clearTimeout(pendingUploads.get(filePath));
-  pendingUploads.set(filePath, setTimeout(() => {
-    pendingUploads.delete(filePath);
-    void uploadLocalFile(filePath);
+function rememberFolderPath(relativePath) {
+  const parts = String(relativePath).replaceAll("\\", "/").split("/").filter((part) => Boolean(part) && part !== ".");
+  for (let index = 1; index <= parts.length; index += 1) {
+    const folderPath = parts.slice(0, index).join("/");
+    const key = canonicalRelativePath(folderPath);
+    serverFolderPaths.add(key);
+    serverFolderPathMap.set(key, folderPath);
+  }
+}
+
+function scheduleLocalPush(itemPath) {
+  if (!syncSession || !syncFolderPath || !itemPath.startsWith(syncFolderPath)) return;
+  if (pendingUploads.has(itemPath)) clearTimeout(pendingUploads.get(itemPath));
+  pendingUploads.set(itemPath, setTimeout(() => {
+    pendingUploads.delete(itemPath);
+    void pushLocalItem(itemPath);
   }, 900));
+}
+
+async function pushLocalItem(itemPath) {
+  if (!syncSession) return;
+  let stat;
+  try {
+    stat = fs.statSync(itemPath);
+  } catch {
+    return;
+  }
+
+  if (stat.isDirectory()) {
+    await ensureLocalFolder(itemPath);
+    return;
+  }
+
+  if (stat.isFile()) {
+    await uploadLocalFile(itemPath);
+  }
+}
+
+async function ensureLocalFolder(folderPath) {
+  if (!syncSession || !syncFolderPath || folderPath === syncFolderPath) return;
+  const relativePath = normalizeRelativePath(folderPath);
+  const key = canonicalRelativePath(relativePath);
+  if (!key || serverFolderPaths.has(key)) return;
+
+  try {
+    const response = await fetch(`${syncSession.apiBaseUrl}/api/workspaces/${syncSession.workspaceId}/folders/ensure-path`, {
+      method: "POST",
+      headers: apiHeaders({
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${syncSession.token}`,
+      }),
+      body: JSON.stringify({ relativePath }),
+    });
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}));
+      throw new Error(body.message || `Folder sync failed (${response.status})`);
+    }
+    rememberFolderPath(relativePath);
+    saveSyncState();
+    sendSyncEvent({ type: "uploaded", path: relativePath });
+  } catch (error) {
+    sendSyncEvent({ type: "error", path: relativePath, message: error instanceof Error ? error.message : "Unable to sync folder." });
+  }
 }
 
 async function uploadLocalFile(filePath) {
@@ -178,6 +300,12 @@ async function uploadLocalFile(filePath) {
   if (uploadedFingerprints.get(filePath) === currentFingerprint) return;
 
   const relativePath = normalizeRelativePath(filePath);
+  const key = canonicalRelativePath(relativePath);
+  if (serverFilePaths.has(key)) {
+    uploadedFingerprints.set(filePath, currentFingerprint);
+    return;
+  }
+
   try {
     const formData = new FormData();
     const buffer = fs.readFileSync(filePath);
@@ -193,6 +321,10 @@ async function uploadLocalFile(filePath) {
       throw new Error(body.message || `Upload failed (${response.status})`);
     }
     uploadedFingerprints.set(filePath, currentFingerprint);
+    serverFilePaths.add(key);
+    serverFilePathMap.set(key, relativePath);
+    rememberFolderPath(path.dirname(relativePath));
+    saveSyncState();
     sendSyncEvent({ type: "uploaded", path: relativePath });
   } catch (error) {
     sendSyncEvent({ type: "error", path: relativePath, message: error instanceof Error ? error.message : "Unable to sync file." });
@@ -213,6 +345,79 @@ function removeCurrentUserSyncFolder() {
   const relative = path.relative(root, syncUserRootPath);
   if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) return;
   fs.rmSync(syncUserRootPath, { recursive: true, force: true });
+}
+
+function localPathFromRelative(relativePath) {
+  const parts = String(relativePath).replaceAll("\\", "/").split("/").filter(Boolean);
+  if (parts.length === 0) return "";
+  return path.join(syncFolderPath, ...parts.map(safePathSegment));
+}
+
+function cancelPendingUploadsInside(localPath) {
+  for (const [pendingPath, timer] of pendingUploads.entries()) {
+    if (pendingPath === localPath || pendingPath.startsWith(`${localPath}${path.sep}`)) {
+      clearTimeout(timer);
+      pendingUploads.delete(pendingPath);
+    }
+  }
+}
+
+function forgetFingerprintsInside(localPath) {
+  for (const uploadedPath of uploadedFingerprints.keys()) {
+    if (uploadedPath === localPath || uploadedPath.startsWith(`${localPath}${path.sep}`)) {
+      uploadedFingerprints.delete(uploadedPath);
+    }
+  }
+}
+
+function removeLocalSyncedItem(relativePath, isDirectory) {
+  if (!syncFolderPath) return;
+  const localPath = localPathFromRelative(relativePath);
+  if (!localPath) return;
+  const relativeToSyncRoot = path.relative(syncFolderPath, localPath);
+  if (!relativeToSyncRoot || relativeToSyncRoot.startsWith("..") || path.isAbsolute(relativeToSyncRoot)) return;
+  if (!fs.existsSync(localPath)) return;
+
+  cancelPendingUploadsInside(localPath);
+  forgetFingerprintsInside(localPath);
+  fs.rmSync(localPath, { recursive: isDirectory, force: true });
+  sendSyncEvent({ type: "deleted", path: relativePath });
+}
+
+function removeDeletedServerItems(previousFileMap, previousFolderMap, nextFileMap, nextFolderMap) {
+  for (const [key, relativePath] of previousFileMap.entries()) {
+    if (!nextFileMap.has(key)) removeLocalSyncedItem(relativePath, false);
+  }
+
+  [...previousFolderMap.entries()]
+    .filter(([key]) => !nextFolderMap.has(key))
+    .sort((left, right) => right[1].split("/").length - left[1].split("/").length)
+    .forEach(([, relativePath]) => removeLocalSyncedItem(relativePath, true));
+}
+
+async function fetchTrashItemsFromServer() {
+  if (!syncSession) return [];
+  try {
+    const response = await fetch(`${syncSession.apiBaseUrl}/api/workspaces/${syncSession.workspaceId}/trash`, {
+      headers: apiHeaders({ Authorization: `Bearer ${syncSession.token}` }),
+    });
+    if (!response.ok) return [];
+    const items = await response.json();
+    return Array.isArray(items) ? items : [];
+  } catch {
+    return [];
+  }
+}
+
+function removeTrashedLocalItems(trashItems, nextFileMap, nextFolderMap) {
+  for (const item of trashItems) {
+    const relativePath = typeof item?.relative_path === "string" ? item.relative_path : "";
+    const itemType = item?.item_type;
+    const key = canonicalRelativePath(relativePath);
+    if (!key) continue;
+    if (itemType === "file" && !nextFileMap.has(key)) removeLocalSyncedItem(relativePath, false);
+    if (itemType === "folder" && !nextFolderMap.has(key)) removeLocalSyncedItem(relativePath, true);
+  }
 }
 
 async function pullFileFromServer(file, relativePath) {
@@ -269,21 +474,72 @@ async function pullTreeFromServer() {
       throw new Error(body.message || `Unable to load workspace tree (${response.status})`);
     }
     const tree = await response.json();
+    const trashItems = await fetchTrashItemsFromServer();
+    const previousServerFilePathMap = new Map(serverFilePathMap);
+    const previousServerFolderPathMap = new Map(serverFolderPathMap);
     const tasks = [];
+    const nextServerFilePathMap = new Map();
+    const nextServerFolderPathMap = new Map();
 
     const visitFolder = (folder, parentPath) => {
       const folderPath = parentPath ? `${parentPath}/${folder.name}` : folder.name;
+      nextServerFolderPathMap.set(canonicalRelativePath(folderPath), folderPath);
       fs.mkdirSync(path.join(syncFolderPath, ...folderPath.split("/").map(safePathSegment)), { recursive: true });
-      for (const file of folder.files || []) tasks.push(pullFileFromServer(file, `${folderPath}/${file.name}`));
+      for (const file of folder.files || []) {
+        const filePath = `${folderPath}/${file.name}`;
+        nextServerFilePathMap.set(canonicalRelativePath(filePath), filePath);
+        tasks.push(pullFileFromServer(file, filePath));
+      }
       for (const child of folder.children || []) visitFolder(child, folderPath);
     };
 
     for (const folder of tree.folders || []) visitFolder(folder, "");
-    for (const file of tree.rootFiles || []) tasks.push(pullFileFromServer(file, file.name));
+    for (const file of tree.rootFiles || []) {
+      nextServerFilePathMap.set(canonicalRelativePath(file.name), file.name);
+      tasks.push(pullFileFromServer(file, file.name));
+    }
+
+    removeDeletedServerItems(previousServerFilePathMap, previousServerFolderPathMap, nextServerFilePathMap, nextServerFolderPathMap);
+    removeTrashedLocalItems(trashItems, nextServerFilePathMap, nextServerFolderPathMap);
+    setServerPathState(nextServerFilePathMap, nextServerFolderPathMap);
     await Promise.all(tasks);
+    await pushLocalTreeToServer(syncFolderPath);
+    saveSyncState();
     sendSyncEvent({ type: "pulled", path: syncFolderPath });
   } finally {
     syncPulling = false;
+  }
+}
+
+function shouldIgnoreLocalEntry(name) {
+  return name === "desktop.ini"
+    || name === ".DS_Store"
+    || name === "Thumbs.db"
+    || name.startsWith("~$")
+    || name.endsWith(".tmp")
+    || name.endsWith(".crdownload");
+}
+
+async function pushLocalTreeToServer(directory) {
+  if (!syncSession || !syncFolderPath || !fs.existsSync(directory)) return;
+  const entries = fs.readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => !shouldIgnoreLocalEntry(entry.name))
+    .sort((left, right) => Number(right.isDirectory()) - Number(left.isDirectory()) || left.name.localeCompare(right.name));
+
+  for (const entry of entries) {
+    const entryPath = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      await ensureLocalFolder(entryPath);
+      await pushLocalTreeToServer(entryPath);
+    } else if (entry.isFile()) {
+      const relativePath = normalizeRelativePath(entryPath);
+      if (!serverFilePaths.has(canonicalRelativePath(relativePath))) {
+        await uploadLocalFile(entryPath);
+      } else {
+        const stat = fs.statSync(entryPath);
+        uploadedFingerprints.set(entryPath, fingerprint(stat));
+      }
+    }
   }
 }
 
@@ -310,6 +566,7 @@ function stopSync() {
   pendingUploads.forEach((timer) => clearTimeout(timer));
   pendingUploads.clear();
   uploadedFingerprints.clear();
+  setServerPathState(new Map(), new Map());
 }
 
 function logoutSync() {
@@ -332,6 +589,7 @@ function startSync(session) {
     token: session.token,
     apiBaseUrl: String(session.apiBaseUrl).replace(/\/$/, ""),
   };
+  loadSyncState();
   syncUserRootPath = path.join(docvaultDocumentsRoot(), safePathSegment(syncSession.userCode));
   const workspaceFolderName = safePathSegment(session.workspaceName || "My Workspace");
   if (session.shared) {
@@ -342,13 +600,12 @@ function startSync(session) {
     ownSyncFolderPath = syncFolderPath;
   }
   fs.mkdirSync(syncFolderPath, { recursive: true });
-  scanExistingFiles(syncFolderPath);
   syncWatcher = fs.watch(syncFolderPath, { recursive: true }, (_eventType, fileName) => {
     if (!fileName) return;
     const filePath = path.join(syncFolderPath, fileName.toString());
     try {
       const stat = fs.statSync(filePath);
-      if (stat.isFile()) scheduleUpload(filePath);
+      if (stat.isDirectory() || stat.isFile()) scheduleLocalPush(filePath);
     } catch {
       // Deleted or temporary files can disappear while the watcher is handling events.
     }
