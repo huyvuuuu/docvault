@@ -121,7 +121,7 @@ function FolderNode({
         onDragOver={(event) => { if (!readOnly && event.dataTransfer.types.includes("application/x-docvault-file")) { event.preventDefault(); setIsDragTarget(true); } }}
         onDragLeave={() => setIsDragTarget(false)}
         onDrop={(event) => { const sourceId = event.dataTransfer.getData("application/x-docvault-file"); if (!readOnly && sourceId) { event.preventDefault(); event.stopPropagation(); onDropOnFolder?.(sourceId, folder.id); } setIsDragTarget(false); }}
-        className={`group relative flex h-8 w-full items-center gap-1.5 pr-3 text-left text-xs text-gray-900 hover:bg-gray-50 ${flashFolderId === folder.id ? "animate-pulse bg-blue-100 ring-1 ring-inset ring-blue-300" : ""} ${isDragTarget ? "bg-blue-50 ring-1 ring-inset ring-blue-400" : ""}`}
+        className={`group relative flex h-10 w-full items-center gap-1.5 pr-3 text-left text-xs text-ink transition hover:bg-black/5 ${flashFolderId === folder.id ? "animate-pulse bg-canvas ring-1 ring-inset ring-ink/20" : ""} ${isDragTarget ? "bg-canvas ring-1 ring-inset ring-ink/30" : ""}`}
         style={{ paddingLeft: `${12 + depth * 18}px` }}
       >
         {!readOnly ? <span
@@ -141,15 +141,15 @@ function FolderNode({
           }}
           className={`grid h-3.5 w-3.5 shrink-0 cursor-pointer place-items-center rounded border text-[9px] ${
             allChecked
-              ? "border-blue-500 bg-blue-500 text-white"
-              : "border-gray-300 bg-white"
+              ? "border-ink bg-ink text-white"
+              : "border-black/15 bg-white"
           }`}
         >
           {allChecked ? <i className="ti ti-check text-xs" /> : null}
         </span> : null}
         {editing ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
-            <i className={`ti ${isOpen ? "ti-chevron-down" : "ti-chevron-right"} text-xs text-gray-500`} />
+            <i className={`ti ${isOpen ? "ti-chevron-down" : "ti-chevron-right"} text-xs text-muted`} />
             <i className={`ti ${isOpen ? "ti-folder-open" : "ti-folder"} text-base text-amber-500`} />
             <input
               autoFocus
@@ -164,7 +164,7 @@ function FolderNode({
                   onFinishEditing();
                 }
               }}
-              className="h-5 min-w-0 flex-1 border border-blue-500 bg-white px-1 text-xs text-gray-900 outline-none"
+              className="h-5 min-w-0 flex-1 border border-black/10 bg-white px-1 text-xs text-ink outline-none"
               aria-label="Folder name"
             />
           </div>
@@ -174,21 +174,21 @@ function FolderNode({
             onClick={() => onToggleFolder(folder.id)}
             className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
           >
-            <i className={`ti ${isOpen ? "ti-chevron-down" : "ti-chevron-right"} text-xs text-gray-500`} />
+            <i className={`ti ${isOpen ? "ti-chevron-down" : "ti-chevron-right"} text-xs text-muted`} />
             <i className={`ti ${isOpen ? "ti-folder-open" : "ti-folder"} text-base text-amber-500`} />
             <span className="truncate">{folder.name}</span>
           </button>
         )}
-        <span className="text-[10px] text-gray-400 opacity-70 group-hover:hidden">
+        <span className="text-[10px] text-muted opacity-70 group-hover:hidden">
           {folder.date}
         </span>
         <i
-          className={`ti ${visibilityIcon[folder.visibility]} text-[10px] text-gray-400 opacity-50 group-hover:hidden`}
+          className={`ti ${visibilityIcon[folder.visibility]} text-[10px] text-muted opacity-50 group-hover:hidden`}
         />
         {!readOnly ? <button
           type="button"
           data-menu-trigger
-          className={`${menuOpen ? "grid" : "hidden"} h-6 w-6 shrink-0 place-items-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-700 group-hover:grid`}
+          className={`${menuOpen ? "grid" : "hidden"} h-10 w-10 shrink-0 place-items-center rounded-full text-muted hover:bg-black/5 hover:text-ink group-hover:grid`}
           onClick={(event) => {
             event.stopPropagation();
             onOpenActionMenu(menuOpen ? null : menuId);
@@ -221,7 +221,7 @@ function FolderNode({
       {isOpen ? (
         <div className="relative">
           <span
-            className="pointer-events-none absolute bottom-1 top-0 border-l border-gray-200"
+            className="pointer-events-none absolute bottom-1 top-0 border-l border-black/5"
             style={{ left: `${33 + depth * 18}px` }}
           />
           {sortFiles(folder.files).map((file) => (
@@ -331,7 +331,7 @@ function FolderActionsMenu({
   return (
     <div
       data-action-menu
-      className="absolute right-2 top-7 z-30 w-40 rounded-lg border border-gray-200 bg-white p-1.5 text-[11px] shadow-lg"
+      className="absolute right-2 top-9 z-30 w-40 rounded-xl border border-black/5 bg-white p-1.5 text-[11px] shadow-lg"
       onClick={(event) => event.stopPropagation()}
     >
       <MenuButton
@@ -346,7 +346,7 @@ function FolderActionsMenu({
       <MenuButton icon="ti-folder-up" label="Upload folder" onClick={onUploadFolder} />
       <MenuButton icon="ti-download" label="Download" onClick={onDownload} />
       <MenuButton icon="ti-send" label="Send" onClick={onSend} />
-      <div className="my-1 h-px bg-gray-100" />
+      <div className="my-1 h-px bg-canvas" />
       <MenuButton
         icon="ti-world"
         label="Public"
@@ -359,7 +359,7 @@ function FolderActionsMenu({
         active={folder.visibility === "private"}
         onClick={() => onSetVisibility("private")}
       />
-      <div className="my-1 h-px bg-gray-100" />
+      <div className="my-1 h-px bg-canvas" />
       <MenuButton icon="ti-trash" label="Delete" danger onClick={onDelete} />
     </div>
   );
@@ -384,12 +384,12 @@ function MenuButton({
     <button
       type="button"
       onClick={onClick}
-      className={`flex h-7 w-full items-center gap-2 rounded-md px-2 text-left hover:bg-gray-50 ${
+      className={`flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left transition hover:bg-black/5 ${
         danger
-          ? "text-red-600 hover:bg-red-50"
+          ? "text-red-600"
           : active
-            ? "bg-blue-50 text-blue-700"
-            : "text-gray-700"
+            ? "bg-canvas text-ink"
+            : "text-ink"
       }`}
     >
       {unpin ? <UnpinIcon /> : <i className={`ti ${icon} text-sm`} />}

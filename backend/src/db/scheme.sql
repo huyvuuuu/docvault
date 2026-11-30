@@ -19,6 +19,14 @@ CREATE TABLE IF NOT EXISTS auth_email_codes (
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS auth_email_code_sends (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL,
+  requested_at_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_email_code_sends_email_time
+  ON auth_email_code_sends (email, requested_at_ms);
+
 CREATE TABLE IF NOT EXISTS workspaces (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL,

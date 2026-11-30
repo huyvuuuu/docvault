@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import * as XLSX from "xlsx";
 import { fileTypeStyles } from "../../lib/constants";
 import type { DocFile } from "../../types/file";
 import { apiFetch, apiHeaders, apiUrl } from "../../lib/api";
@@ -30,12 +29,15 @@ function PreviewPanel({ file, onClose, onOpen, onDownload, canDownload = true }:
   const typeStyle = fileTypeStyles[file.type];
 
   useEffect(() => {
-    setActiveTab("preview");
-    setNotes([]);
-    void apiFetch(`/api/workspaces/files/${file.id}/notes`, { headers: { Authorization: `Bearer ${localStorage.getItem("docvault.session") ?? ""}` } }).then(async (response) => {
-      const payload = (await response.json()) as Array<{ id: string; author_name: string; content: string; created_at: string }>;
-      if (response.ok) setNotes(payload.map((note) => ({ id: note.id, author: note.author_name, text: note.content, time: formatNoteTime(note.created_at) })));
-    });
+    let active = true;
+    const loadNotes = async () => {
+      const response = await apiFetch(`/api/workspaces/files/${file.id}/notes`, { headers: { Authorization: `Bearer ${localStorage.getItem("docvault.session") ?? ""}` } });
+      if (!response.ok) return;
+      const payload = await response.json() as Array<{ id: string; author_name: string; content: string; created_at: string }>;
+      if (active) setNotes(payload.map((note) => ({ id: note.id, author: note.author_name, text: note.content, time: formatNoteTime(note.created_at) })));
+    };
+    void loadNotes();
+    return () => { active = false; };
   }, [file.id]);
 
   const addNote = (event: FormEvent<HTMLFormElement>) => {
@@ -56,12 +58,12 @@ function PreviewPanel({ file, onClose, onOpen, onDownload, canDownload = true }:
   };
 
   return (
-    <section className="relative flex h-full min-w-0 flex-1 flex-col bg-gray-50">
-      <header className="@container flex h-16 shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-5">
-        <i className={`ti ${typeStyle.icon} text-lg ${typeStyle.color}`} />
+    <section className="card relative flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+      <header className="@container flex h-16 shrink-0 items-center gap-3 border-b border-black/5 bg-white px-5 max-[1024px]:gap-2 max-[1024px]:px-3">
+        <i className={`ti ${typeStyle.icon} text-lg ${typeStyle.color} max-[1024px]:hidden`} />
         <div className="min-w-0 flex-1">
-          <h2 className="truncate text-[13px] font-medium text-gray-950">{file.name}</h2>
-          <p className="hidden truncate text-[11px] text-gray-500 @2xl:block">
+          <h2 className="truncate font-serif text-base font-medium text-ink">{file.name}</h2>
+          <p className="hidden truncate text-[11px] text-muted @2xl:block">
             {file.size} - {file.date} - {file.visibility === "public" ? "Public" : "Private"}
           </p>
         </div>
@@ -71,24 +73,24 @@ function PreviewPanel({ file, onClose, onOpen, onDownload, canDownload = true }:
               key={tab}
               type="button"
               onClick={() => setActiveTab(tab)}
-              className={`rounded-lg px-3 py-1.5 text-[11px] font-medium capitalize ${
-                activeTab === tab ? "bg-blue-50 text-blue-600" : "text-gray-600 hover:bg-gray-100"
+              className={`rounded-full px-3 py-1.5 text-[11px] font-medium capitalize max-[1024px]:px-2 max-[1024px]:text-[10px] ${
+                activeTab === tab ? "bg-ink text-white" : "text-muted hover:bg-black/5"
               }`}
             >
               {tab}
               {tab === "notes" && notes.length > 0 ? <span className="ml-1 rounded-full bg-orange-100 px-1 text-[9px] text-orange-700">{notes.length}</span> : null}
             </button>
           ))}
-          {canDownload ? <button type="button" onClick={onOpen} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-gray-100" aria-label="Open with app" title="Open with app">
+          {canDownload ? <button type="button" onClick={onOpen} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-ink shadow-sm transition hover:bg-black/5" aria-label="Open with app" title="Open with app">
             <i className="ti ti-external-link text-sm" />
           </button> : null}
-          {canDownload ? <button type="button" onClick={onDownload} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-gray-100" aria-label="Download">
+          {canDownload ? <button type="button" onClick={onDownload} className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-ink shadow-sm transition hover:bg-black/5" aria-label="Download">
             <i className="ti ti-download text-sm" />
           </button> : null}
           <button
             type="button"
             onClick={onClose}
-            className="grid h-8 w-8 place-items-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-950"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-white text-ink shadow-sm transition hover:bg-black/5"
             aria-label="Close preview"
           >
             <i className="ti ti-x text-sm" />
@@ -118,24 +120,24 @@ function FilePreview({ file, zoom, setZoom }: { file: DocFile; zoom: number; set
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-gray-200 bg-white px-5 text-gray-700">
-        <span className="flex items-center gap-2 text-[11px] font-medium text-gray-500">
+      <div className="flex h-11 shrink-0 items-center gap-2 border-b border-black/5 bg-white px-5 text-ink">
+        <span className="flex items-center gap-2 text-[11px] font-medium text-muted">
           <i className={`ti ${typeStyle.icon} text-sm ${typeStyle.color}`} />
           {typeStyle.label} preview
         </span>
         <div className="flex-1" />
-        <div className="flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-1 py-1">
-          <button type="button" onClick={() => setSafeZoom(zoom - 10)} className="grid h-6 w-6 place-items-center rounded hover:bg-gray-100">
+        <div className="flex items-center gap-1 rounded-full border border-black/10 bg-white px-1 py-1">
+          <button type="button" onClick={() => setSafeZoom(zoom - 10)} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-black/5 hover:text-ink" aria-label="Zoom out">
             <i className="ti ti-minus text-xs" />
           </button>
-          <span className="min-w-12 text-center text-[11px] text-gray-500">{zoom}%</span>
-          <button type="button" onClick={() => setSafeZoom(zoom + 10)} className="grid h-6 w-6 place-items-center rounded hover:bg-gray-100">
+          <span className="min-w-12 text-center text-[11px] text-muted">{zoom}%</span>
+          <button type="button" onClick={() => setSafeZoom(zoom + 10)} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-black/5 hover:text-ink" aria-label="Zoom in">
             <i className="ti ti-plus text-xs" />
           </button>
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto bg-gray-100 p-6">
+      <div className="min-h-0 flex-1 overflow-auto bg-canvas p-6">
         <div className="mx-auto w-max pb-8">
           <PreviewContent file={file} zoom={zoom} typeStyle={typeStyle} />
         </div>
@@ -146,17 +148,24 @@ function FilePreview({ file, zoom, setZoom }: { file: DocFile; zoom: number; set
 
 function PreviewContent({ file, zoom, typeStyle }: { file: DocFile; zoom: number; typeStyle: { icon: string; color: string; label: string } }) {
   const token = localStorage.getItem("docvault.session") ?? "";
-  const authHeaders = apiHeaders({ Authorization: `Bearer ${token}` });
   const source = apiUrl(`/api/workspaces/files/${file.id}/content?token=${encodeURIComponent(token)}`);
   const previewSource = apiUrl(`/api/workspaces/files/${file.id}/preview?token=${encodeURIComponent(token)}`);
   const [text, setText] = useState("");
-  useEffect(() => { if (file.type === "md") void fetch(source, { headers: authHeaders }).then((response) => response.text()).then(setText).catch(() => setText("Unable to read file.")); }, [file.type, source, token]);
+  useEffect(() => {
+    if (file.type !== "md") return undefined;
+    let active = true;
+    void fetch(source, { headers: apiHeaders({ Authorization: `Bearer ${token}` }) })
+      .then((response) => response.text())
+      .then((content) => { if (active) setText(content); })
+      .catch(() => { if (active) setText("Unable to read file."); });
+    return () => { active = false; };
+  }, [file.type, source, token]);
   const frameStyle = { width: `${760 * (zoom / 100)}px`, height: `${860 * (zoom / 100)}px` };
   if (file.type === "pdf" || file.type === "docx" || file.type === "pptx") return <PdfPreview fileName={file.name} source={previewSource} style={frameStyle} />;
   if (file.type === "png" || file.type === "jpg") return <ImagePreview fileName={file.name} source={source} token={token} zoom={zoom} />;
-  if (file.type === "md") return <pre className="whitespace-pre-wrap border border-gray-200 bg-white p-8 text-sm text-gray-800 shadow-sm" style={{ width: `${680 * (zoom / 100)}px`, minHeight: `${720 * (zoom / 100)}px` }}>{text}</pre>;
+  if (file.type === "md") return <pre className="whitespace-pre-wrap rounded-2xl border border-black/5 bg-white p-8 text-sm text-ink shadow-sm" style={{ width: `${680 * (zoom / 100)}px`, minHeight: `${720 * (zoom / 100)}px` }}>{text}</pre>;
   if (file.type === "xlsx") return <ExcelPreview source={source} zoom={zoom} />;
-  return <article className="grid place-items-center border border-gray-200 bg-white text-gray-950 shadow-sm" style={{ width: `${520 * (zoom / 100)}px`, minHeight: `${720 * (zoom / 100)}px` }}><div className="flex max-w-72 flex-col items-center gap-3 px-8 text-center"><i className={`ti ${typeStyle.icon} text-3xl ${typeStyle.color}`} /><p className="break-all text-sm font-medium">{file.name}</p><p className="text-xs text-gray-400">This format needs server-side conversion before it can be previewed.</p></div></article>;
+  return <article className="grid place-items-center rounded-2xl border border-black/5 bg-white text-ink shadow-sm" style={{ width: `${520 * (zoom / 100)}px`, minHeight: `${720 * (zoom / 100)}px` }}><div className="flex max-w-72 flex-col items-center gap-3 px-8 text-center"><i className={`ti ${typeStyle.icon} text-3xl ${typeStyle.color}`} /><p className="break-all text-sm font-medium">{file.name}</p><p className="text-xs text-muted">This format needs server-side conversion before it can be previewed.</p></div></article>;
 }
 
 function ImagePreview({ fileName, source, token, zoom }: { fileName: string; source: string; token: string; zoom: number }) {
@@ -165,23 +174,22 @@ function ImagePreview({ fileName, source, token, zoom }: { fileName: string; sou
 
   useEffect(() => {
     let objectUrl: string | null = null;
-    setImageUrl(null);
-    setError(null);
+    let active = true;
     void fetch(source, { headers: apiHeaders({ Authorization: `Bearer ${token}` }) }).then(async (response) => {
       if (!response.ok) throw new Error("Unable to read image.");
       objectUrl = URL.createObjectURL(await response.blob());
-      setImageUrl(objectUrl);
-    }).catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Unable to read image."));
-    return () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
+      if (active) setImageUrl(objectUrl);
+    }).catch((loadError: unknown) => { if (active) setError(loadError instanceof Error ? loadError.message : "Unable to read image."); });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [source, token]);
 
   if (error) {
-    return <div className="grid min-h-80 place-items-center border border-gray-200 bg-white px-8 text-center shadow-sm"><p className="text-xs text-red-600">{error}</p></div>;
+    return <div className="grid min-h-80 place-items-center rounded-2xl border border-red-100 bg-white px-8 text-center shadow-sm" role="alert"><p className="max-w-full break-words text-xs text-red-600">{error}</p></div>;
   }
   if (!imageUrl) {
-    return <div className="grid min-h-80 place-items-center border border-gray-200 bg-white text-gray-400 shadow-sm"><i className="ti ti-loader-2 animate-spin text-lg" /></div>;
+    return <div className="grid min-h-80 place-items-center rounded-2xl border border-black/5 bg-white text-muted shadow-sm" role="status" aria-label="Loading image preview"><i className="ti ti-loader-2 animate-spin text-lg" /></div>;
   }
-  return <img src={imageUrl} alt={fileName} className="border border-gray-200 bg-white shadow-sm" style={{ maxWidth: `${900 * (zoom / 100)}px` }} />;
+  return <img src={imageUrl} alt={fileName} className="rounded-2xl border border-black/5 bg-white shadow-sm" style={{ maxWidth: `${900 * (zoom / 100)}px` }} />;
 }
 
 function PdfPreview({ fileName, source, style }: { fileName: string; source: string; style: { width: string; height: string } }) {
@@ -189,20 +197,20 @@ function PdfPreview({ fileName, source, style }: { fileName: string; source: str
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let objectUrl: string | null = null;
-    setPreviewUrl(null); setError(null);
+    let active = true;
     void fetch(source, { headers: apiHeaders() }).then(async (response) => {
       if (!response.ok) {
         const body = (await response.json().catch(() => ({}))) as { message?: string };
         throw new Error(body.message ?? "Unable to create preview.");
       }
       objectUrl = URL.createObjectURL(await response.blob());
-      setPreviewUrl(objectUrl);
-    }).catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Unable to create preview."));
-    return () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
+      if (active) setPreviewUrl(objectUrl);
+    }).catch((loadError: unknown) => { if (active) setError(loadError instanceof Error ? loadError.message : "Unable to create preview."); });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [source]);
-  if (error) return <div className="grid min-h-80 place-items-center border border-gray-200 bg-white px-8 text-center shadow-sm" style={style}><div><i className="ti ti-file-alert mb-3 text-2xl text-amber-500" /><p className="text-sm font-medium text-gray-800">Preview unavailable</p><p className="mt-1 max-w-80 text-xs text-gray-500">{error}</p></div></div>;
-  if (!previewUrl) return <div className="grid min-h-80 place-items-center border border-gray-200 bg-white text-gray-400 shadow-sm" style={style}><i className="ti ti-loader-2 animate-spin text-lg" /></div>;
-  return <iframe title={fileName} src={previewUrl} className="border border-gray-200 bg-white shadow-sm" style={style} />;
+  if (error) return <div className="grid min-h-80 place-items-center rounded-2xl border border-red-100 bg-white px-8 text-center shadow-sm" style={style} role="alert"><div><i className="ti ti-file-alert mb-3 text-2xl text-amber-500" aria-hidden="true" /><p className="font-serif text-sm font-medium text-ink">Preview unavailable</p><p className="mt-1 max-w-80 break-words text-xs text-muted">{error}</p></div></div>;
+  if (!previewUrl) return <div className="grid min-h-80 place-items-center rounded-2xl border border-black/5 bg-white text-muted shadow-sm" style={style} role="status" aria-label="Loading document preview"><i className="ti ti-loader-2 animate-spin text-lg" /></div>;
+  return <iframe title={fileName} src={previewUrl} className="rounded-2xl border border-black/5 bg-white shadow-sm" style={style} />;
 }
 
 function ExcelPreview({ source, zoom }: { source: string; zoom: number }) {
@@ -210,17 +218,21 @@ function ExcelPreview({ source, zoom }: { source: string; zoom: number }) {
   const [activeSheet, setActiveSheet] = useState(0);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    setSheets([]); setActiveSheet(0); setError(null);
-    void fetch(source, { headers: apiHeaders() }).then(async (response) => {
+    let active = true;
+    const loadWorkbook = async () => {
+      const response = await fetch(source, { headers: apiHeaders() });
       if (!response.ok) throw new Error("Unable to read workbook.");
-      const workbook = XLSX.read(await response.arrayBuffer(), { type: "array" });
-      setSheets(workbook.SheetNames.map((name) => ({ name, rows: XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], { header: 1, defval: "" }).slice(0, 300) })));
-    }).catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Unable to read workbook."));
+      const [bytes, XLSX] = await Promise.all([response.arrayBuffer(), import("xlsx")]);
+      const workbook = XLSX.read(bytes, { type: "array" });
+      if (active) setSheets(workbook.SheetNames.map((name) => ({ name, rows: XLSX.utils.sheet_to_json<unknown[]>(workbook.Sheets[name], { header: 1, defval: "" }).slice(0, 300) })));
+    };
+    void loadWorkbook().catch((loadError: unknown) => { if (active) setError(loadError instanceof Error ? loadError.message : "Unable to read workbook."); });
+    return () => { active = false; };
   }, [source]);
-  if (error) return <div className="grid min-h-80 place-items-center border border-gray-200 bg-white px-8 text-xs text-red-600 shadow-sm">{error}</div>;
-  if (!sheets.length) return <div className="grid min-h-80 place-items-center border border-gray-200 bg-white px-8 text-xs text-gray-400 shadow-sm"><i className="ti ti-loader-2 animate-spin text-lg" /></div>;
+  if (error) return <div className="grid min-h-80 place-items-center rounded-2xl border border-red-100 bg-white px-8 text-center text-xs text-red-600 shadow-sm" role="alert">{error}</div>;
+  if (!sheets.length) return <div className="grid min-h-80 place-items-center rounded-2xl border border-black/5 bg-white px-8 text-xs text-muted shadow-sm" role="status" aria-label="Loading spreadsheet preview"><i className="ti ti-loader-2 animate-spin text-lg" /></div>;
   const sheet = sheets[activeSheet];
-  return <div className="overflow-hidden border border-gray-200 bg-white shadow-sm" style={{ width: `${900 * (zoom / 100)}px` }}><div className="flex overflow-x-auto border-b border-gray-200 bg-gray-50 px-2 pt-2">{sheets.map((item, index) => <button key={item.name} type="button" onClick={() => setActiveSheet(index)} className={`shrink-0 border border-b-0 px-3 py-1.5 text-[11px] ${activeSheet === index ? "border-gray-200 bg-white text-blue-600" : "border-transparent text-gray-500 hover:bg-gray-100"}`}>{item.name}</button>)}</div><div className="max-h-[720px] overflow-auto"><table className="min-w-full border-collapse text-[11px] text-gray-800"><tbody>{sheet.rows.map((row, rowIndex) => <tr key={rowIndex} className="hover:bg-blue-50">{row.map((cell, cellIndex) => <td key={cellIndex} className="min-w-24 border border-gray-200 px-2 py-1.5 align-top whitespace-pre-wrap">{String(cell ?? "")}</td>)}</tr>)}</tbody></table></div></div>;
+  return <div className="overflow-hidden rounded-2xl border border-black/5 bg-white shadow-sm" style={{ width: `${900 * (zoom / 100)}px` }}><div className="flex overflow-x-auto border-b border-black/5 bg-canvas px-2 py-2">{sheets.map((item, index) => <button key={item.name} type="button" onClick={() => setActiveSheet(index)} className={`shrink-0 rounded-full px-3 py-1.5 text-[11px] transition ${activeSheet === index ? "bg-ink text-white" : "text-muted hover:bg-black/5 hover:text-ink"}`}>{item.name}</button>)}</div><div className="max-h-[720px] overflow-auto"><table className="min-w-full border-collapse text-[11px] text-ink"><tbody>{sheet.rows.map((row, rowIndex) => <tr key={rowIndex} className="hover:bg-black/5">{row.map((cell, cellIndex) => <td key={cellIndex} className="min-w-24 border border-black/5 px-2 py-1.5 align-top whitespace-pre-wrap">{String(cell ?? "")}</td>)}</tr>)}</tbody></table></div></div>;
 }
 
 function MetadataTab({ file }: { file: DocFile }) {
@@ -240,11 +252,11 @@ function MetadataTab({ file }: { file: DocFile }) {
 
   return (
     <div className="p-6">
-      <div className="max-w-2xl rounded-xl border border-gray-200 bg-white p-5">
+      <div className="max-w-2xl rounded-2xl border border-black/5 bg-white p-5">
         {rows.map(([label, value]) => (
-          <div key={label} className="grid grid-cols-[140px_1fr] border-b border-gray-100 py-3 last:border-0">
-            <span className="text-[11px] text-gray-400">{label}</span>
-            <span className={`text-xs text-gray-800 ${label === "Scan status" ? "font-medium text-green-700" : ""}`}>{value}</span>
+          <div key={label} className="grid min-w-0 grid-cols-[140px_minmax(0,1fr)] border-b border-black/5 py-3 last:border-0">
+            <span className="text-[11px] text-muted">{label}</span>
+            <span className={`min-w-0 break-words text-xs text-ink ${label === "Scan status" ? "font-medium text-green-700" : ""}`}>{value}</span>
           </div>
         ))}
       </div>
@@ -291,29 +303,29 @@ function NotesTab({
 
   return (
     <div className="p-6">
-      <div className="w-full rounded-xl border border-gray-200 bg-white p-5">
-        <h2 className="mb-4 text-[10px] font-semibold uppercase tracking-wider text-gray-400">Team Notes</h2>
+      <div className="w-full rounded-2xl border border-black/5 bg-white p-5">
+        <h2 className="mb-4 font-serif text-sm font-medium text-ink">Team Notes</h2>
         <div className="space-y-4">
           {notes.map((note) => (
             <div key={note.id} className="group relative flex gap-3">
-              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-blue-100 text-[11px] font-semibold text-blue-700">
+              <div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-canvas text-[11px] font-semibold text-ink">
                 {note.author[0]}
               </div>
               <div className="min-w-0 flex-1">
-                <div className="text-[11px] font-semibold text-gray-900">
-                  {note.author} <span className="font-normal text-gray-400">- {note.time}</span>
+                <div className="text-[11px] font-semibold text-ink">
+                  {note.author} <span className="font-normal text-muted">- {note.time}</span>
                 </div>
                 {editingNoteId === note.id ? (
                   <div className="mt-1 flex gap-2">
                     <input
                       value={editingText}
                       onChange={(event) => setEditingText(event.target.value)}
-                      className="h-8 min-w-0 flex-1 rounded-md border border-gray-200 px-2 text-xs text-gray-700 outline-none focus:border-blue-300"
+                      className="h-10 min-w-0 flex-1 rounded-xl border border-black/10 px-3 text-xs text-ink outline-none"
                     />
                     <button
                       type="button"
                       onClick={() => saveEdit(note.id)}
-                      className="h-8 rounded-md bg-blue-500 px-3 text-[11px] font-medium text-white hover:bg-blue-600"
+                      className="btn-pill h-10 !px-4 !py-2 text-[11px]"
                     >
                       Save
                     </button>
@@ -323,30 +335,30 @@ function NotesTab({
                         setEditingNoteId(null);
                         setEditingText("");
                       }}
-                      className="h-8 rounded-md px-2 text-[11px] text-gray-500 hover:bg-gray-100"
+                      className="btn-pill-light h-10 !px-4 !py-2 text-[11px]"
                     >
                       Cancel
                     </button>
                   </div>
                 ) : (
-                  <p className="text-xs text-gray-600">{note.text}</p>
+                  <p className="text-xs text-muted">{note.text}</p>
                 )}
               </div>
               <button
                 type="button"
                 onClick={() => setOpenNoteMenuId(openNoteMenuId === note.id ? null : note.id)}
-                className={`${openNoteMenuId === note.id ? "grid" : "hidden"} h-7 w-7 shrink-0 place-items-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-700 group-hover:grid`}
+                className={`${openNoteMenuId === note.id ? "grid" : "hidden"} h-10 w-10 shrink-0 place-items-center rounded-full text-muted hover:bg-black/5 hover:text-ink group-hover:grid`}
                 aria-label={`Open actions for ${note.author} note`}
                 title="More"
               >
                 <i className="ti ti-dots text-sm" />
               </button>
               {openNoteMenuId === note.id ? (
-                <div className="absolute right-0 top-7 z-20 w-28 rounded-lg border border-gray-200 bg-white p-1.5 text-[11px] shadow-lg">
+                <div className="absolute right-0 top-9 z-20 w-28 rounded-xl border border-black/5 bg-white p-1.5 text-[11px] shadow-lg">
                   <button
                     type="button"
                     onClick={() => startEdit(note)}
-                    className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-gray-700 hover:bg-gray-50"
+                    className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-ink hover:bg-black/5"
                   >
                     <i className="ti ti-pencil text-sm" />
                     Edit
@@ -357,7 +369,7 @@ function NotesTab({
                       onDeleteNote(note.id);
                       setOpenNoteMenuId(null);
                     }}
-                    className="flex h-7 w-full items-center gap-2 rounded-md px-2 text-left text-red-600 hover:bg-red-50"
+                    className="flex h-8 w-full items-center gap-2 rounded-lg px-2 text-left text-red-600 hover:bg-red-50"
                   >
                     <i className="ti ti-trash text-sm" />
                     Delete
@@ -371,10 +383,10 @@ function NotesTab({
           <input
             value={noteText}
             onChange={(event) => setNoteText(event.target.value)}
-            className="h-9 flex-1 rounded-lg border border-gray-200 px-3 text-xs outline-none focus:border-blue-300"
+            className="h-10 flex-1 rounded-full border border-black/10 px-4 text-xs outline-none"
             placeholder="Add a note..."
           />
-          <button type="submit" className="rounded-lg bg-blue-500 px-4 text-xs font-medium text-white hover:bg-blue-600">
+          <button type="submit" className="btn-pill h-10 !px-4 !py-2 text-xs">
             Post
           </button>
         </form>

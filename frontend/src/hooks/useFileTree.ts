@@ -254,7 +254,7 @@ export function useFileTree(workspaceId: string, token: string | null) {
       body: formData,
     });
     const responseText = await response.text();
-    let payload: FileTreeData & { message?: string } = {} as FileTreeData & { message?: string };
+    let payload: FileTreeData & { message?: string };
     try {
       payload = (responseText ? JSON.parse(responseText) : {}) as FileTreeData & { message?: string };
     } catch {

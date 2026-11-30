@@ -30,18 +30,29 @@ function InboxPanel({ token, onFocusFile, onFocusFolder, onMoved, onChanged, onN
   const [message, setMessage] = useState<string | null>(null);
   const [movingIds, setMovingIds] = useState<Set<string>>(() => new Set());
 
-  const load = useCallback(async () => {
-    if (!token) return;
+  const fetchInbox = useCallback(async () => {
+    if (!token) return [];
     const response = await apiFetch("/api/workspaces/transfers/inbox", { headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) throw new Error("Unable to load received files.");
-    setItems(await response.json() as InboxItem[]);
+    return await response.json() as InboxItem[];
   }, [token]);
+  const load = useCallback(async () => { setItems(await fetchInbox()); }, [fetchInbox]);
 
   useEffect(() => {
-    void load().catch((error: unknown) => setMessage(error instanceof Error ? error.message : "Unable to load received files."));
-    const timer = window.setInterval(() => void load().catch(() => undefined), 5_000);
-    return () => window.clearInterval(timer);
-  }, [load]);
+    if (!token) return undefined;
+    let active = true;
+    const refresh = async () => {
+      try {
+        const nextItems = await fetchInbox();
+        if (active) setItems(nextItems);
+      } catch (error: unknown) {
+        if (active) setMessage(error instanceof Error ? error.message : "Unable to load received files.");
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 5_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [fetchInbox, token]);
 
   const move = async (item: InboxItem) => {
     setMovingIds((current) => new Set(current).add(item.id));
@@ -74,19 +85,19 @@ function InboxPanel({ token, onFocusFile, onFocusFolder, onMoved, onChanged, onN
   };
 
   return (
-    <div className="absolute right-17.5 top-11 z-30 w-65 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-      <div className="mb-3 flex items-center justify-between"><h2 className="text-[13px] font-semibold text-gray-950">Inbox</h2><span className="text-[11px] text-gray-400">{items.length} received</span></div>
+    <div className="absolute right-17.5 top-11 z-30 w-65 max-w-[calc(100vw-2rem)] rounded-2xl border border-black/5 bg-white p-4 shadow-sm transition duration-200">
+      <div className="mb-3 flex items-center justify-between"><h2 className="font-serif text-base font-semibold text-ink">Inbox</h2><span className="text-[11px] text-muted">{items.length} received</span></div>
       <div className="space-y-2">
         {items.map((item) => {
           const typeStyle = fileTypeStyles[toFileType(item.file_type)];
           const itemIcon = item.item_type === "folder" ? "ti-folder" : typeStyle.icon;
           const itemColor = item.item_type === "folder" ? "text-amber-500" : typeStyle.color;
           const moving = movingIds.has(item.id);
-          return <div key={item.id} className="group flex items-start gap-2 rounded-lg p-2 hover:bg-gray-50"><span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-blue-500" /><i className={`ti ${itemIcon} mt-0.5 text-sm ${itemColor}`} /><div className="min-w-0 flex-1"><div className="truncate text-xs font-medium text-gray-900">{item.name}</div><div className="truncate text-[10px] text-gray-400">From {item.sender_code}</div></div><button type="button" onClick={() => void move(item)} disabled={moving} className="grid h-7 w-7 place-items-center rounded-md text-gray-500 hover:bg-blue-50 hover:text-blue-600 disabled:opacity-50" aria-label={`Add ${item.name} to My Workspace`} title="Add to My Workspace"><i className={`ti ${moving ? "ti-loader-2 animate-spin" : "ti-folder-down"} text-sm`} /></button><button type="button" onClick={() => void remove(item)} className="grid h-7 w-7 place-items-center rounded-md text-red-600 opacity-0 hover:bg-red-50 group-hover:opacity-100" aria-label={`Delete ${item.name}`} title="Delete"><i className="ti ti-trash text-sm" /></button></div>;
+          return <div key={item.id} className="group flex min-w-0 items-start gap-2 rounded-xl p-2 transition duration-150 hover:bg-black/5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-ink" /><i className={`ti ${itemIcon} mt-0.5 shrink-0 text-sm ${itemColor}`} /><div className="min-w-0 flex-1"><div className="truncate text-xs font-medium text-ink">{item.name}</div><div className="truncate text-[10px] text-muted">From {item.sender_code}</div></div><button type="button" onClick={() => void move(item)} disabled={moving} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink hover:bg-black/5 disabled:opacity-50" aria-label={`Add ${item.name} to My Workspace`} title="Add to My Workspace"><i className={`ti ${moving ? "ti-loader-2 animate-spin" : "ti-folder-down"} text-sm`} /></button><button type="button" onClick={() => void remove(item)} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-red-600 opacity-0 hover:bg-black/5 group-hover:opacity-100" aria-label={`Delete ${item.name}`} title="Delete"><i className="ti ti-trash text-sm" /></button></div>;
         })}
-        {items.length === 0 ? <p className="py-4 text-center text-[11px] text-gray-400">No received files</p> : null}
+        {items.length === 0 && !message ? <p className="rounded-xl bg-canvas py-4 text-center text-[11px] text-muted">No received files</p> : null}
       </div>
-      {message ? <p className="mt-3 text-[11px] text-red-600">{message}</p> : null}
+      {message ? <p className="mt-3 rounded-xl bg-red-50 p-2 text-[11px] text-red-600" role="alert">{message}</p> : null}
     </div>
   );
 }

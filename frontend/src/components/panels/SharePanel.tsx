@@ -12,17 +12,24 @@ function SharePanel({ onClose, onNotify, onRequestsChanged }: SharePanelProps) {
   const [requests, setRequests] = useState<IncomingRequest[]>([]);
   const [requestPermissions, setRequestPermissions] = useState<Record<string, Permission>>({});
   const [message, setMessage] = useState<string | null>(null);
-  const load = useCallback(async () => {
+  const fetchRequests = useCallback(async () => {
     const response = await apiFetch("/api/workspaces/requests/incoming", { headers: authHeaders() });
-    if (response.ok) {
-      setRequests((await response.json()) as IncomingRequest[]);
-    }
+    return response.ok ? await response.json() as IncomingRequest[] : null;
   }, []);
+  const load = useCallback(async () => {
+    const incoming = await fetchRequests();
+    if (incoming) setRequests(incoming);
+  }, [fetchRequests]);
   useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), 5_000);
-    return () => window.clearInterval(timer);
-  }, [load]);
+    let active = true;
+    const refresh = async () => {
+      const incoming = await fetchRequests();
+      if (active && incoming) setRequests(incoming);
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 5_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [fetchRequests]);
   const sendRequest = async () => {
     setMessage(null);
     const response = await apiFetch("/api/workspaces/requests", { method: "POST", headers: authHeaders(), body: JSON.stringify({ ownerCode: `DVT-${ownerDigits}` }) });
@@ -35,16 +42,16 @@ function SharePanel({ onClose, onNotify, onRequestsChanged }: SharePanelProps) {
     if (!response.ok) { const body = (await response.json().catch(() => ({}))) as { message?: string }; setMessage(body.message ?? "Unable to review request."); return; }
     await load(); onRequestsChanged(); onNotify(action === "approve" ? "Access request approved." : "Access request rejected.");
   };
-  return <div className="absolute right-32.5 top-11 z-30 w-80 rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
-    <div className="mb-3 flex items-center justify-between"><h2 className="text-[13px] font-semibold text-gray-950">Request access</h2><button type="button" onClick={onClose} className="grid h-6 w-6 place-items-center rounded hover:bg-gray-100"><i className="ti ti-x text-sm" /></button></div>
-    <div className="mb-3 flex h-9 overflow-hidden rounded-lg border border-gray-200 bg-white"><span className="flex items-center border-r border-gray-200 bg-gray-50 px-3 text-xs font-medium text-gray-500">DVT-</span><input value={ownerDigits} onChange={(event) => setOwnerDigits(event.target.value.replace(/\D/g, "").slice(0, 4))} maxLength={4} inputMode="numeric" className="min-w-0 flex-1 px-3 text-xs outline-none" placeholder="Owner code" /></div>
-    <button type="button" onClick={() => void sendRequest()} disabled={ownerDigits.length !== 4} className="h-9 w-full rounded-lg bg-gray-950 text-xs font-medium text-white hover:bg-gray-800 disabled:opacity-50">Send request</button>
-    {message ? <p className="mt-2 text-[11px] text-gray-500">{message}</p> : null}
-    <div className="my-4 h-px bg-gray-100" />
-    <div className="mb-2 flex items-center justify-between"><h3 className="text-[10px] font-semibold uppercase tracking-wider text-gray-400">Incoming requests</h3><span className="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-600">{requests.length}</span></div>
-    <div className="space-y-2">{requests.map((request) => <div key={request.id} className="rounded-lg border border-gray-100 p-2"><div className="flex items-center gap-2"><div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-gray-100 text-[11px] font-semibold text-gray-700">{request.name[0]}</div><div className="min-w-0 flex-1"><div className="truncate text-xs font-medium text-gray-900">{request.name}</div><div className="truncate text-[10px] text-gray-400">{request.user_code}</div></div><button type="button" onClick={() => void review(request, "approve")} className="grid h-7 w-7 place-items-center rounded-md text-green-700 hover:bg-green-50" title="Accept"><i className="ti ti-check text-sm" /></button><button type="button" onClick={() => void review(request, "reject")} className="grid h-7 w-7 place-items-center rounded-md text-red-600 hover:bg-red-50" title="Reject"><i className="ti ti-x text-sm" /></button></div><div className="mt-2 grid grid-cols-2 gap-1 rounded-lg bg-gray-50 p-1"><PermissionButton active={(requestPermissions[request.id] ?? "view") === "view"} icon="ti-eye" label="View only" onClick={() => setRequestPermissions((current) => ({ ...current, [request.id]: "view" }))} /><PermissionButton active={requestPermissions[request.id] === "download"} icons={["ti-eye", "ti-download"]} label="View + Download" onClick={() => setRequestPermissions((current) => ({ ...current, [request.id]: "download" }))} /></div></div>)}{requests.length === 0 ? <p className="py-4 text-center text-[11px] text-gray-400">No incoming requests</p> : null}</div>
+  return <div className="absolute right-32.5 top-11 z-30 w-80 max-w-[calc(100vw-2rem)] rounded-2xl border border-black/5 bg-white p-4 shadow-sm transition duration-200">
+    <div className="mb-3 flex items-center justify-between"><h2 className="font-serif text-base font-semibold text-ink">Request access</h2><button type="button" onClick={onClose} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-black/5 hover:text-ink" aria-label="Close share panel"><i className="ti ti-x text-sm" /></button></div>
+    <div className="mb-3 flex h-10 overflow-hidden rounded-full border border-black/10 bg-white"><span className="flex items-center border-r border-black/10 bg-canvas px-3 text-xs font-medium text-muted">DVT-</span><input value={ownerDigits} onChange={(event) => setOwnerDigits(event.target.value.replace(/\D/g, "").slice(0, 4))} maxLength={4} inputMode="numeric" className="min-w-0 flex-1 px-3 text-xs outline-none" placeholder="Owner code" /></div>
+    <button type="button" onClick={() => void sendRequest()} disabled={ownerDigits.length !== 4} className="btn-pill w-full text-sm disabled:opacity-50">Send request</button>
+    {message ? <p className={`mt-2 text-[11px] ${message === "Request sent." ? "text-green-700" : "text-red-600"}`} role={message === "Request sent." ? "status" : "alert"}>{message}</p> : null}
+    <div className="my-4 h-px bg-canvas" />
+    <div className="mb-2 flex items-center justify-between"><h3 className="text-[10px] font-semibold uppercase tracking-wider text-muted">Incoming requests</h3><span className="rounded-full bg-canvas px-2 py-0.5 text-[10px] font-medium text-ink">{requests.length}</span></div>
+    <div className="space-y-2">{requests.map((request) => <div key={request.id} className="rounded-xl border border-black/5 p-2 transition duration-150"><div className="flex items-center gap-2"><div className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-canvas text-[11px] font-semibold text-ink">{request.name[0]}</div><div className="min-w-0 flex-1"><div className="truncate text-xs font-medium text-ink">{request.name}</div><div className="truncate text-[10px] text-muted">{request.user_code}</div></div><button type="button" onClick={() => void review(request, "approve")} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-green-700 transition hover:bg-black/5" aria-label={`Accept request from ${request.name}`} title="Accept"><i className="ti ti-check text-sm" /></button><button type="button" onClick={() => void review(request, "reject")} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-red-600 transition hover:bg-black/5" aria-label={`Reject request from ${request.name}`} title="Reject"><i className="ti ti-x text-sm" /></button></div><div className="mt-2 flex gap-1 rounded-full bg-canvas p-1"><PermissionButton active={(requestPermissions[request.id] ?? "view") === "view"} icon="ti-eye" label="View only" onClick={() => setRequestPermissions((current) => ({ ...current, [request.id]: "view" }))} /><PermissionButton active={requestPermissions[request.id] === "download"} icons={["ti-eye", "ti-download"]} label="View + Download" onClick={() => setRequestPermissions((current) => ({ ...current, [request.id]: "download" }))} /></div></div>)}{requests.length === 0 ? <p className="rounded-xl bg-canvas py-4 text-center text-[11px] text-muted">No incoming requests</p> : null}</div>
   </div>;
 }
 
-function PermissionButton({ active, icon, icons, label, onClick }: { active: boolean; icon?: string; icons?: string[]; label: string; onClick: () => void }) { return <button type="button" onClick={onClick} className={`flex h-7 min-w-0 items-center justify-center rounded-md px-2 ${active ? "bg-white text-blue-600 shadow-sm" : "text-gray-500 hover:text-gray-800"}`} aria-label={label} title={label}>{icons ? <span className="flex items-center gap-0.5">{icons.map((item, index) => <span key={item} className="flex items-center gap-0.5">{index ? <span className="text-[10px]">+</span> : null}<i className={`ti ${item} text-xs`} /></span>)}</span> : <i className={`ti ${icon} text-xs`} />}</button>; }
+function PermissionButton({ active, icon, icons, label, onClick }: { active: boolean; icon?: string; icons?: string[]; label: string; onClick: () => void }) { return <button type="button" onClick={onClick} className={`permission-button grid h-10 w-10 shrink-0 place-items-center rounded-full transition ${active ? "bg-ink text-white shadow-sm" : "text-muted hover:bg-black/5"}`} aria-label={label} title={label}>{icons ? <span className="flex items-center gap-0.5">{icons.map((item, index) => <span key={item} className="flex items-center gap-0.5">{index ? <span className="text-[10px]">+</span> : null}<i className={`ti ${item} text-xs`} /></span>)}</span> : <i className={`ti ${icon} text-xs`} />}</button>; }
 export default SharePanel;

@@ -86,10 +86,10 @@ function startAuthCallbackServer() {
         response.end(`<!doctype html>
 <html>
   <head><meta charset="utf-8" /><title>DocVault signed in</title></head>
-  <body style="font-family: system-ui, sans-serif; display: grid; min-height: 100vh; place-items: center; margin: 0;">
-    <main style="text-align: center;">
-      <h1>DocVault signed in</h1>
-      <p>You can return to DocVault now.</p>
+  <body style="font-family: Inter, sans-serif; display: grid; min-height: 100vh; place-items: center; margin: 0; padding: 16px; box-sizing: border-box; background: #EBEAF0; color: #111111;">
+    <main style="width: min(420px, 100%); box-sizing: border-box; border: 1px solid rgba(17, 17, 17, .05); border-radius: 28px; background: #FFFFFF; padding: 32px; text-align: center; box-shadow: 0 2px 8px rgba(17, 17, 17, .04);">
+      <h1 style="font-family: 'Libre Baskerville', Georgia, serif; font-size: 24px; font-weight: 400;">DocVault signed in</h1>
+      <p style="color: #6B6B76;">You can return to DocVault now.</p>
     </main>
   </body>
 </html>`);
@@ -626,10 +626,10 @@ function createWindow() {
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
-    minWidth: 980,
+    minWidth: 900,
     minHeight: 620,
     title: "DocVault",
-    backgroundColor: "#ffffff",
+    backgroundColor: "#EBEAF0",
     webPreferences: {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,

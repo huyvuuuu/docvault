@@ -14,6 +14,18 @@ const getCode = db.prepare("SELECT * FROM auth_email_codes WHERE email = ?");
 const markCodeUsed = db.prepare("UPDATE auth_email_codes SET used_at = CURRENT_TIMESTAMP WHERE email = ?");
 const incrementAttempts = db.prepare("UPDATE auth_email_codes SET attempts = attempts + 1 WHERE email = ?");
 const ownedWorkspace = db.prepare("SELECT id FROM workspaces WHERE owner_id = ? ORDER BY created_at LIMIT 1");
+const pruneEmailCodeSends = db.prepare("DELETE FROM auth_email_code_sends WHERE requested_at_ms < ?");
+const countRecentEmailCodeSends = db.prepare("SELECT COUNT(*) AS count FROM auth_email_code_sends WHERE email = ? AND requested_at_ms > ?");
+const lastEmailCodeSend = db.prepare("SELECT requested_at_ms FROM auth_email_code_sends WHERE email = ? ORDER BY requested_at_ms DESC LIMIT 1");
+const insertEmailCodeSend = db.prepare("INSERT INTO auth_email_code_sends (email, requested_at_ms) VALUES (?, ?)");
+const reserveEmailCodeSend = db.transaction((email: string, now: number) => {
+  pruneEmailCodeSends.run(now - 24 * 60 * 60 * 1000);
+  const recentCount = (countRecentEmailCodeSends.get(email, now - 60 * 60 * 1000) as { count: number }).count;
+  const last = lastEmailCodeSend.get(email) as { requested_at_ms: number } | undefined;
+  if (recentCount >= 5 || (last && now - last.requested_at_ms < 60_000)) return false;
+  insertEmailCodeSend.run(email, now);
+  return true;
+});
 
 export function findAuthUserByEmail(email: string): AuthUserRecord | undefined { return findByEmail.get(email.toLowerCase()) as AuthUserRecord | undefined; }
 
@@ -38,4 +50,5 @@ export function saveEmailCode(email: string, hash: string, expiresAt: string): v
 export function getEmailCode(email: string): { code_hash: string; expires_at: string; attempts: number; used_at: string | null } | undefined { return getCode.get(email.toLowerCase()) as { code_hash: string; expires_at: string; attempts: number; used_at: string | null } | undefined; }
 export function useEmailCode(email: string): void { markCodeUsed.run(email.toLowerCase()); }
 export function recordEmailCodeAttempt(email: string): void { incrementAttempts.run(email.toLowerCase()); }
+export function reserveEmailCodeSendAttempt(email: string, now = Date.now()): boolean { return reserveEmailCodeSend(email.toLowerCase(), now); }
 export function getOwnedWorkspaceId(userId: string): string { const row = ownedWorkspace.get(userId) as { id: string } | undefined; if (!row) throw new Error("User workspace was not found."); return row.id; }

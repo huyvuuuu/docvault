@@ -233,12 +233,12 @@ function ChatPanel({
   };
 
   return (
-    <aside className="flex shrink-0 flex-col border-l border-gray-200 bg-white" style={{ width }}>
-      <header className="flex h-12 shrink-0 items-center border-b border-gray-200 bg-white px-4">
+    <aside className="card flex min-h-0 shrink-0 flex-col overflow-hidden bg-white" style={{ width }}>
+      <header className="flex h-12 shrink-0 items-center border-b border-black/5 bg-white px-4">
         <div className="min-w-0">
-          <h2 className="truncate text-[13px] font-semibold text-gray-950">Untitled</h2>
+          <h2 className="truncate font-serif text-base font-semibold text-ink">Untitled</h2>
         </div>
-        <button type="button" onClick={() => void openHistory()} className="ml-auto grid h-8 w-8 place-items-center rounded-lg text-gray-500 hover:bg-gray-100" title="Session history">
+        <button type="button" onClick={() => void openHistory()} className="ml-auto grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-black/5 hover:text-ink" aria-label="Open chat history" title="Session history">
           <i className="ti ti-history text-sm" />
         </button>
         <button
@@ -248,18 +248,19 @@ function ChatPanel({
             setMessages([]);
             setHistoryOpen(false);
           }}
-          className="grid h-8 w-8 place-items-center rounded-lg text-gray-500 hover:bg-gray-100"
+          className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-black/5 hover:text-ink"
+          aria-label="Start new chat session"
           title="New session"
         >
           <i className="ti ti-message-plus text-sm" />
         </button>
-        <button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-gray-500 hover:bg-gray-100" title="Close chat">
+        <button type="button" onClick={onClose} className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-black/5 hover:text-ink" aria-label="Close AI chat" title="Close chat">
           <i className="ti ti-x text-sm" />
         </button>
       </header>
 
       <div
-        className={`relative min-h-0 flex-1 overflow-y-auto px-5 py-5 ${dragging ? "bg-blue-50/40" : ""}`}
+        className={`relative min-h-0 flex-1 overflow-y-auto px-5 py-5 ${dragging ? "bg-canvas/70" : ""}`}
         onDragOver={(event) => {
           event.preventDefault();
           setDragging(true);
@@ -268,8 +269,8 @@ function ChatPanel({
         onDrop={handleDrop}
       >
         {historyOpen ? (
-          <div className="absolute left-4 right-4 top-4 z-20 max-h-[70%] overflow-y-auto rounded-2xl border border-gray-200 bg-white p-2 shadow-xl">
-            <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-gray-400">History</div>
+          <div className="absolute left-4 right-4 top-4 z-20 max-h-[70%] overflow-y-auto rounded-2xl border border-black/5 bg-white p-2 shadow-xl">
+            <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted">History</div>
             {sessions.length > 0 ? (
               <div className="space-y-1">
                 {sessions.map((session) => (
@@ -277,28 +278,28 @@ function ChatPanel({
                     key={session.id}
                     type="button"
                     onClick={() => void loadSessionMessages(session.id)}
-                    className={`flex w-full min-w-0 flex-col rounded-xl px-3 py-2 text-left hover:bg-gray-50 ${
-                      session.id === conversationId ? "bg-gray-50" : ""
+                    className={`flex w-full min-w-0 flex-col rounded-xl border border-black/10 bg-white px-3 py-2 text-left transition hover:bg-black/5 ${
+                      session.id === conversationId ? "bg-canvas" : ""
                     }`}
                   >
-                    <span className="truncate text-xs font-medium text-gray-800">{session.title}</span>
-                    <span className="text-[10px] text-gray-400">{new Date(session.updatedAt).toLocaleString()}</span>
+                    <span className="truncate text-xs font-medium text-ink">{session.title}</span>
+                    <span className="text-[10px] text-muted">{new Date(session.updatedAt).toLocaleString()}</span>
                   </button>
                 ))}
               </div>
             ) : (
-              <div className="px-2 py-4 text-center text-xs text-gray-400">No chat history yet.</div>
+              <div className="px-2 py-4 text-center text-xs text-muted">No chat history yet.</div>
             )}
           </div>
         ) : null}
 
         {dragging ? (
-          <div className="pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-blue-400 bg-blue-50/80 text-sm font-medium text-blue-600">
+          <div className="pointer-events-none absolute inset-3 z-10 grid place-items-center rounded-2xl border-2 border-dashed border-ink/30 bg-canvas/90 text-sm font-medium text-ink">
             Drop files to attach to this chat
           </div>
         ) : null}
 
-        <p className="mx-auto mb-6 mt-6 max-w-72 text-center text-sm leading-relaxed text-gray-500">
+        <p className="mx-auto mb-6 mt-6 max-w-72 text-center text-sm leading-relaxed text-muted">
           Ask about documents, folders, sharing requests, or workspace notes.
         </p>
 
@@ -308,16 +309,16 @@ function ChatPanel({
               <div
                 className={`max-w-[86%] rounded-2xl px-3 py-2 text-xs leading-relaxed ${
                   message.role === "user"
-                    ? "bg-gray-900 text-white"
-                    : "border border-gray-200 bg-gray-50 text-gray-700"
+                    ? "bg-ink text-white"
+                    : "border border-black/5 bg-canvas text-ink"
                 }`}
               >
                 {message.text}
                 {message.sources && message.sources.length > 0 && (
-                  <div className="mt-3 space-y-1 border-t border-gray-200 pt-2">
-                    <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-400">Sources</div>
+                  <div className="mt-3 space-y-1 border-t border-black/5 pt-2">
+                    <div className="text-[10px] font-semibold uppercase tracking-wide text-muted">Sources</div>
                     {message.sources.map((source) => (
-                      <div key={source.fileId} className="flex items-center gap-1.5 truncate text-[11px] text-gray-500">
+                      <div key={source.fileId} className="flex items-center gap-1.5 truncate text-[11px] text-muted">
                         <i className="ti ti-file-text text-xs" />
                         <span className="truncate">{source.fileName}</span>
                       </div>
@@ -338,19 +339,20 @@ function ChatPanel({
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={handleDrop}
-        className="shrink-0 border-t border-gray-200 bg-white p-3"
+        className="shrink-0 border-t border-black/5 bg-white p-3"
       >
-        <div className="rounded-2xl border border-[#d7bda7] bg-white p-2 shadow-sm focus-within:border-[#c56a38] focus-within:ring-2 focus-within:ring-[#e7c3aa]">
+        <div className="rounded-2xl border border-black/10 bg-white p-2 shadow-sm focus-within:border-ink/30 focus-within:ring-2 focus-within:ring-ink/10">
           {chatAttachments.length > 0 ? (
             <div className="mb-2 flex flex-wrap gap-1.5 px-1">
               {chatAttachments.map((file) => (
-                <span key={file.id} className="inline-flex max-w-full items-center gap-1 rounded-lg bg-gray-100 px-2 py-1 text-[11px] text-gray-600">
+                <span key={file.id} className="inline-flex max-w-full items-center gap-1 rounded-lg bg-canvas px-2 py-1 text-[11px] text-muted">
                   <i className="ti ti-paperclip text-xs" />
                   <span className="max-w-36 truncate">{file.name}</span>
                   <button
                     type="button"
                     onClick={() => setChatAttachments((current) => current.filter((item) => item.id !== file.id))}
-                    className="grid h-4 w-4 place-items-center rounded hover:bg-gray-200"
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-full transition hover:bg-black/5"
+                    aria-label={`Remove ${file.name} attachment`}
                     title="Remove attachment"
                   >
                     <i className="ti ti-x text-[10px]" />
@@ -362,10 +364,10 @@ function ChatPanel({
           <textarea
             value={text}
             onChange={(event) => setText(event.target.value)}
-            className="min-h-14 w-full resize-none bg-transparent px-2 py-2 text-sm text-gray-900 outline-none placeholder:text-gray-400"
+            className="min-h-14 w-full resize-none bg-transparent px-2 py-2 text-sm text-ink outline-none placeholder:text-muted"
             placeholder="Ask DocVault AI to help..."
           />
-          <div className="flex items-center gap-2 border-t border-gray-100 pt-2">
+          <div className="flex items-center gap-2 border-t border-black/5 pt-2">
             <input
               ref={fileInputRef}
               type="file"
@@ -379,13 +381,14 @@ function ChatPanel({
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="grid h-8 w-8 place-items-center rounded-lg text-gray-500 hover:bg-gray-100"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-black/5 hover:text-ink"
+              aria-label="Attach files to chat"
               title="Upload document context"
             >
               <i className="ti ti-upload text-base" />
             </button>
             <span className="ml-auto" />
-            <button type="submit" className="grid h-8 w-8 place-items-center rounded-lg bg-[#c56a38] text-white hover:bg-[#ad5930]">
+            <button type="submit" className="btn-pill grid !h-10 !w-10 !px-0 !py-0 place-items-center" aria-label="Send message">
               <i className="ti ti-arrow-up text-base" />
             </button>
           </div>

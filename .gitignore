@@ -25,6 +25,7 @@ lerna-debug.log*
 # Runtime data - do not commit
 backend/data/uploads/
 backend/data/previews/
+backend/data/ai-attachments/
 backend/data/*.sqlite
 backend/data/*.db
 

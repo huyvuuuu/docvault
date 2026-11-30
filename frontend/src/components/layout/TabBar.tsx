@@ -15,7 +15,7 @@ type TabBarProps = {
 
 function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab }: TabBarProps) {
   return (
-    <div className="flex h-8 shrink-0 items-end gap-1 border-b border-gray-200 bg-white px-4">
+    <div className="mx-10 flex min-h-12 shrink-0 items-center gap-2 bg-canvas max-md:mx-4">
       {tabs.map((tab) => {
         const isActive = tab.id === activeTabId;
 
@@ -24,16 +24,16 @@ function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab }: TabBarProps) {
             key={tab.id}
             type="button"
             onClick={() => onSelectTab(tab.id)}
-            className={`group flex h-7 items-center gap-1.5 rounded-t-lg px-3 text-[11px] ${
+            className={`group flex min-h-10 items-center gap-2 rounded-full px-4 transition ${
               isActive
-                ? "relative z-10 -mb-px border border-b-gray-50 bg-gray-50 font-semibold text-gray-950"
-                : "text-gray-500 hover:bg-gray-50"
+                ? `relative z-10 bg-white text-ink shadow-sm ${tab.id === "my-workspace" ? "font-serif text-xl" : "text-sm font-medium"}`
+                : "text-muted hover:bg-black/5"
             }`}
           >
             <i className={`ti ${tab.icon} text-sm`} />
             <span>{tab.label}</span>
             {tab.badge ? (
-              <span className="rounded-full bg-gray-100 px-1.5 py-0.5 text-[9px] font-semibold text-gray-500">
+              <span className="rounded-full bg-canvas px-1.5 py-0.5 text-[9px] font-semibold text-muted">
                 {tab.badge}
               </span>
             ) : null}
@@ -52,7 +52,8 @@ function TabBar({ tabs, activeTabId, onSelectTab, onCloseTab }: TabBarProps) {
                     onCloseTab(tab.id);
                   }
                 }}
-                className="ml-1 grid h-4 w-4 place-items-center rounded text-gray-400 hover:bg-gray-200 hover:text-gray-700"
+                className="ml-1 grid h-10 w-10 place-items-center rounded-full text-muted transition hover:bg-black/5 hover:text-ink"
+                aria-label={`Close ${tab.label}`}
               >
                 <i className="ti ti-x text-xs" />
               </span>

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { DocFile, FileTreeData, Folder } from "../../types/file";
-import type { ExplorerFilters } from "../layout/FilterBar";
+import type { ExplorerFilters } from "../layout/explorerFilters";
 import { sortFiles, sortFolders } from "../../lib/fileSort";
 import FileNode from "./FileNode";
 import FolderNode from "./FolderNode";
@@ -24,6 +24,8 @@ type FileTreeProps = {
   width: number;
   allSelected: boolean;
   someSelected: boolean;
+  loading?: boolean;
+  error?: string | null;
   onToggleFolder: (folderId: string) => void;
   onSelectFile: (fileId: string | null) => void;
   onToggleChecked: (fileId: string) => void;
@@ -64,6 +66,8 @@ function FileTree({
   width,
   allSelected,
   someSelected,
+  loading = false,
+  error = null,
   onToggleFolder,
   onSelectFile,
   onToggleChecked,
@@ -186,12 +190,13 @@ function FileTree({
   const visiblePinnedFiles = sortFiles(pinnedFiles.filter(fileMatches));
   const visiblePinnedFolders = sortFolders(pinnedFolders.map(withoutPinnedFiles).map((folder) => filterFolder(folder)).filter((folder): folder is Folder => Boolean(folder)));
   const hasPinnedItems = visiblePinnedFolders.length > 0 || visiblePinnedFiles.length > 0;
+  const hasItems = data.folders.length > 0 || data.rootFiles.length > 0;
   const hasSearchResults =
     visibleFolders.length > 0 || visibleRootFiles.length > 0 || visiblePinnedFiles.length > 0 || visiblePinnedFolders.length > 0;
 
   return (
     <section
-      className={`relative flex shrink-0 flex-col border-r border-gray-200 bg-white py-3 ${expanded ? "flex-1" : ""}`}
+      className={`card relative flex min-h-0 min-w-0 shrink-0 flex-col py-3 ${expanded ? "flex-1" : ""}`}
       style={expanded ? undefined : { width: compact ? Math.min(width, 210) : width }}
       onDragEnter={(event) => {
         if (!readOnly && event.dataTransfer.types.includes("Files")) {
@@ -226,18 +231,18 @@ function FileTree({
         <button
           type="button"
           onClick={onToggleAllChecked}
-          className={`mr-2 grid h-5 w-5 place-items-center rounded-md border-2 text-[10px] shadow-sm ${
+          className={`mr-2 grid h-10 w-10 place-items-center rounded-full border border-black/10 text-[10px] transition ${
             allSelected
-              ? "border-blue-600 bg-blue-500 text-white"
+              ? "border-ink bg-ink text-white"
               : someSelected
-                ? "border-blue-400 bg-blue-50 text-blue-700"
-                : "border-gray-400 text-gray-600 hover:bg-gray-100"
+                ? "border-ink bg-canvas text-ink"
+                : "bg-white text-muted hover:bg-black/5"
           }`}
           aria-label="Select all files"
         >
           {allSelected ? <i className="ti ti-check text-xs" /> : someSelected ? <i className="ti ti-minus text-xs" /> : null}
         </button>
-        <div className="flex items-center gap-1 text-gray-500">
+        <div className="flex items-center gap-1 text-muted">
           {checkedCount > 0 ? (
             <>
               <IconAction icon="ti-download" label="Download selected" onClick={() => void downloadSelected([...checkedIds])} />
@@ -250,7 +255,7 @@ function FileTree({
                 type="button"
                 onClick={() => void refreshExplorer()}
                 disabled={refreshing}
-                className="grid h-6 w-6 place-items-center rounded hover:bg-gray-100 disabled:cursor-wait disabled:opacity-60"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-black/5 hover:text-ink disabled:cursor-wait disabled:opacity-60"
                 aria-label="Refresh explorer"
                 title="Refresh explorer"
               >
@@ -259,7 +264,7 @@ function FileTree({
               <button
                 type="button"
                 onClick={() => void createNewFolder()}
-                className="grid h-6 w-6 place-items-center rounded hover:bg-gray-100"
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-black/5 hover:text-ink"
                 aria-label="New folder"
                 title="New folder"
               >
@@ -271,9 +276,23 @@ function FileTree({
       </div> : null}
 
       <div className="min-h-0 flex-1 overflow-y-auto">
+        {loading && !hasItems ? (
+          <div className="mx-4 my-4 flex min-h-24 items-center justify-center gap-2 rounded-2xl border border-black/5 bg-white text-sm text-muted" role="status" aria-live="polite">
+            <i className="ti ti-loader-2 animate-spin text-base" aria-hidden="true" />
+            Loading documents...
+          </div>
+        ) : null}
+        {error ? (
+          <div className="mx-4 my-4 flex flex-col items-center gap-2 rounded-2xl border border-red-200 bg-white p-4 text-center" role="alert">
+            <i className="ti ti-alert-circle text-xl text-red-600" aria-hidden="true" />
+            <p className="font-serif text-sm text-ink">Unable to load documents</p>
+            <p className="max-w-full break-words text-xs text-muted">{error}</p>
+            <button type="button" onClick={() => void refreshExplorer()} className="btn-outline mt-1 h-10 px-4 py-2 text-xs">Try again</button>
+          </div>
+        ) : null}
         {hasPinnedItems ? (
-          <div className="mb-2 border-b border-gray-100 pb-2">
-            <div className="mb-1 flex h-6 items-center gap-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
+          <div className="mb-2 border-b border-black/5 pb-2">
+            <div className="mb-1 flex h-6 items-center gap-1 px-3 text-[10px] font-semibold uppercase tracking-wider text-muted">
               <i className="ti ti-pin text-xs text-amber-600" />
               Pinned
             </div>
@@ -414,10 +433,11 @@ function FileTree({
           />
         ))}
         {normalizedSearch && !hasSearchResults ? (
-          <div className="px-4 py-8 text-center text-[11px] text-gray-400">No matching files</div>
+          <div className="px-4 py-8 text-center text-[11px] text-muted">No matching files</div>
         ) : null}
         <input
           ref={fileInputRef}
+          id="docvault-upload-input"
           type="file"
           multiple
           className="hidden"
@@ -436,21 +456,23 @@ function FileTree({
             event.target.value = "";
           }}
         />
-        {!readOnly ? <div className="mx-4 mt-2">
+        {!readOnly && !loading ? <div className="mx-4 mt-4">
           <button
             type="button"
             onClick={() => openFilePicker()}
-            className="flex h-14 w-full items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 text-[11px] text-gray-500 hover:border-blue-300 hover:text-blue-600"
+            className={`flex w-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed px-6 py-16 text-center text-sm transition duration-150 ${isDraggingFiles ? "border-ink bg-canvas text-ink" : "border-black/15 bg-white text-muted hover:border-ink/40 hover:bg-canvas"}`}
           >
-            <i className={`ti ${uploading ? "ti-loader-2 animate-spin" : "ti-upload"} text-sm`} />
+            <i className={`ti ${uploading ? "ti-loader-2 animate-spin" : "ti-upload"} text-3xl`} />
             <span>{uploading ? "Uploading..." : "Drop files here"}</span>
+            {!hasItems && !error ? <span className="max-w-64 text-xs text-muted">No documents yet. Choose files or drop them here to get started.</span> : null}
           </button>
         </div> : null}
+        {!loading && !error && !hasItems && readOnly ? <div className="mx-4 my-4 rounded-2xl border border-black/5 bg-white p-6 text-center"><i className="ti ti-folder-open mb-2 text-2xl text-muted" aria-hidden="true" /><p className="font-serif text-sm text-ink">No documents yet</p></div> : null}
         {uploadError ? <p className="mx-4 mt-1 text-[10px] text-red-600">{uploadError}</p> : null}
       </div>
       {isDraggingFiles ? (
-        <div className="pointer-events-none absolute inset-2 z-40 grid place-items-center border-2 border-dashed border-blue-500 bg-blue-50/95">
-          <div className="flex flex-col items-center gap-2 text-center text-blue-700">
+        <div className="pointer-events-none absolute inset-2 z-40 grid place-items-center rounded-2xl border-2 border-dashed border-ink bg-canvas/95">
+          <div className="flex flex-col items-center gap-2 text-center text-ink">
             <i className="ti ti-file-download text-2xl" />
             <span className="text-xs font-medium">Drop files or folders to upload</span>
           </div>
@@ -569,8 +591,8 @@ function IconAction({ icon, label, danger = false, onClick }: { icon: string; la
     <button
       type="button"
       onClick={onClick}
-      className={`grid h-6 w-6 place-items-center rounded-md hover:bg-gray-100 ${
-        danger ? "text-red-600 hover:bg-red-50" : "text-gray-600 hover:text-gray-900"
+      className={`grid h-10 w-10 shrink-0 place-items-center rounded-full transition hover:bg-black/5 ${
+        danger ? "text-red-600" : "text-muted hover:text-ink"
       }`}
       aria-label={label}
       title={label}

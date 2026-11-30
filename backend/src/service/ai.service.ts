@@ -12,7 +12,7 @@ import { requireFileView, requireWorkspaceView } from "./permission.service";
 import type { FileRecord } from "../types/file";
 
 const agentUrl = (process.env.AGENT_URL ?? "http://localhost:4000").replace(/\/$/, "");
-const agentSecret = process.env.AGENT_INTERNAL_SECRET ?? "dev-agent-secret";
+const agentSecret = process.env.AGENT_INTERNAL_SECRET || (process.env.NODE_ENV === "production" ? "" : "dev-agent-secret");
 
 export class AiServiceError extends Error {
   constructor(public readonly statusCode: number, message: string) {
@@ -190,6 +190,8 @@ export async function chatWithAgent(user: AuthUser, input: AiChatRequest): Promi
   const searchResults = shouldSearchWorkspace || attachmentContexts.length === 0
     ? await searchAccessibleWorkspaceItems(user.id, activeWorkspaceId, input.message)
     : [];
+
+  if (!agentSecret) throw new AiServiceError(503, "AI agent service is not configured.");
 
   const response = await fetch(`${agentUrl}/agent/chat`, {
     method: "POST",

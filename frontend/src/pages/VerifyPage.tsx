@@ -38,10 +38,10 @@ function VerifyPage() {
   };
 
   return (
-    <main className="grid min-h-screen place-items-center bg-gray-50 p-6">
-      <section className="w-full max-w-100 rounded-2xl border border-gray-200 bg-white p-8 text-center">
-        <h1 className="mb-2 font-serif text-2xl text-gray-950">Enter code</h1>
-        <p className="mb-6 text-sm text-gray-500">We sent a verification code to {email}</p>
+    <main className="grid min-h-screen place-items-center bg-canvas p-6">
+      <section className="w-full max-w-100 rounded-2xl border border-black/5 bg-white p-8 text-center shadow-sm">
+        <h1 className="mb-2 font-serif text-2xl text-ink">Enter code</h1>
+        <p className="mb-6 text-sm text-muted">We sent a verification code to {email}</p>
         <div className="mb-6 flex justify-center gap-2">
           {digits.map((digit, index) => (
             <input
@@ -52,7 +52,7 @@ function VerifyPage() {
               value={digit}
               onChange={(event) => updateDigit(index, event)}
               onKeyDown={(event) => onKeyDown(index, event)}
-              className="h-12 w-11 rounded-lg border border-gray-200 text-center text-lg outline-none focus:border-gray-500"
+              className="h-12 w-11 rounded-xl border border-black/10 text-center text-lg outline-none"
               inputMode="numeric"
             />
           ))}
@@ -60,12 +60,12 @@ function VerifyPage() {
         <button
           type="button"
           onClick={verify}
-          className="mb-4 h-11 w-full rounded-full bg-gray-900 text-sm font-medium text-white hover:bg-gray-800"
+          className="btn-pill mb-4 w-full text-sm"
         >
           Verify
         </button>
         {error ? <p className="mb-3 text-xs text-red-600">{error}</p> : null}
-        <Link to="/" className="text-sm text-gray-500 hover:text-gray-900">
+        <Link to="/" className="text-sm text-muted hover:text-ink">
           ← Back to sign in
         </Link>
       </section>

@@ -1,4 +1,41 @@
 @import "tailwindcss";
+@config "../tailwind.config.cjs";
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('./assets/fonts/inter-vietnamese.woff2') format('woff2');
+  unicode-range: U+0102-0103, U+0110-0111, U+0128-0129, U+0168-0169, U+01A0-01A1, U+01AF-01B0, U+0300-0301, U+0303-0304, U+0308-0309, U+0323, U+0329, U+1EA0-1EF9, U+20AB;
+}
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('./assets/fonts/inter-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Libre Baskerville';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./assets/fonts/libre-baskerville-latin-ext.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: 'Libre Baskerville';
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url('./assets/fonts/libre-baskerville-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 
 * {
   box-sizing: border-box;
@@ -13,11 +50,64 @@ body,
 body {
   margin: 0;
   overflow: hidden;
-  background: #f9fafb;
-  font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  @apply bg-canvas text-ink font-sans antialiased;
 }
 
 button,
 input {
   font: inherit;
+}
+
+button {
+  transition-property: color, background-color, border-color, opacity, box-shadow, transform;
+  transition-duration: 150ms;
+  transition-timing-function: ease-out;
+}
+
+@layer components {
+  .btn-pill {
+    @apply rounded-full bg-ink text-white px-7 py-3 font-medium transition hover:opacity-90;
+  }
+
+  .btn-pill-light {
+    @apply rounded-full bg-white text-ink px-7 py-3 font-medium transition hover:bg-white/90;
+  }
+
+  .card {
+    @apply bg-surface rounded-2xl shadow-sm border border-black/5 transition duration-200;
+  }
+
+  .btn-outline {
+    @apply inline-flex items-center justify-center rounded-full border border-black/10 bg-white px-4 py-2 text-sm font-medium text-ink transition hover:bg-black/5;
+  }
+}
+
+button[aria-label]:has(> i):not(.btn-pill):not(.btn-pill-light):not(.btn-outline):not(.permission-button) {
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+}
+
+button[aria-label]:has(> i):not(.btn-pill):not(.btn-pill-light):not(.btn-outline):not(.permission-button):hover {
+  background-color: rgb(0 0 0 / 5%);
+}
+
+button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgb(17 17 17 / 30%);
+}
+
+input:not([type="file"]):not([type="checkbox"]):not([type="radio"]),
+select,
+textarea {
+  border-color: rgb(17 17 17 / 10%);
+  border-radius: 0.75rem;
+}
+
+input:not([type="file"]):not([type="checkbox"]):not([type="radio"]):focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  box-shadow: 0 0 0 2px rgb(17 17 17 / 30%);
 }

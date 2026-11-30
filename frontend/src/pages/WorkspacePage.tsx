@@ -8,10 +8,13 @@ import SendPanel, { type SendItem } from "../components/panels/SendPanel";
 import SharePanel from "../components/panels/SharePanel";
 import TrashPanel from "../components/panels/TrashPanel";
 import FileTree from "../components/file-tree/FileTree";
-import FilterBar, { defaultExplorerFilters, type ExplorerFilters } from "../components/layout/FilterBar";
+import FilterBar from "../components/layout/FilterBar";
+import { defaultExplorerFilters } from "../components/layout/explorerFilters";
+import type { ExplorerFilters } from "../components/layout/explorerFilters";
 import Sidebar from "../components/layout/Sidebar";
 import TabBar from "../components/layout/TabBar";
 import Topbar from "../components/layout/Topbar";
+import HeroBanner from "../components/layout/HeroBanner";
 import PreviewPanel from "../components/preview/PreviewPanel";
 import { type TopbarPanel } from "../lib/constants";
 import { useFileTree } from "../hooks/useFileTree";
@@ -59,10 +62,10 @@ function WorkspacePage() {
   const [sidebarWidth, setSidebarWidth] = useState(164);
   const [fileTreeWidth, setFileTreeWidth] = useState(220);
   const [chatWidth, setChatWidth] = useState(420);
-  const [activeWorkspaceId, setActiveWorkspaceId] = useState("");
+  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string | null>(null);
+  const activeWorkspaceId = selectedWorkspaceId ?? user?.workspaceId ?? "";
   const [inboxCount, setInboxCount] = useState(0);
   const [incomingRequestCount, setIncomingRequestCount] = useState(0);
-  useEffect(() => { if (user?.workspaceId) setActiveWorkspaceId(user.workspaceId); }, [user?.workspaceId]);
   const workspaceAccess = useWorkspaceAccess(token);
   const fileTree = useFileTree(activeWorkspaceId, token);
   const multiSelect = useMultiSelect();
@@ -87,25 +90,43 @@ function WorkspacePage() {
   }, [token, user?.userCode, user?.workspaceId]);
 
   const refreshInboxCount = useCallback(async () => {
-    if (!token) { setInboxCount(0); return; }
+    if (!token) return;
     const response = await apiFetch("/api/workspaces/transfers/inbox", { headers: { Authorization: `Bearer ${token}` } });
     if (response.ok) setInboxCount((await response.json() as unknown[]).length);
   }, [token]);
   useEffect(() => {
-    void refreshInboxCount();
-    const timer = window.setInterval(() => void refreshInboxCount(), 5_000);
-    return () => window.clearInterval(timer);
-  }, [refreshInboxCount]);
+    if (!token) return undefined;
+    let active = true;
+    const refresh = async () => {
+      const response = await apiFetch("/api/workspaces/transfers/inbox", { headers: { Authorization: `Bearer ${token}` } });
+      if (response.ok) {
+        const items = await response.json() as unknown[];
+        if (active) setInboxCount(items.length);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 5_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [token]);
   const refreshIncomingRequestCount = useCallback(async () => {
-    if (!token) { setIncomingRequestCount(0); return; }
+    if (!token) return;
     const response = await apiFetch("/api/workspaces/requests/incoming", { headers: { Authorization: `Bearer ${token}` } });
     if (response.ok) setIncomingRequestCount((await response.json() as unknown[]).length);
   }, [token]);
   useEffect(() => {
-    void refreshIncomingRequestCount();
-    const timer = window.setInterval(() => void refreshIncomingRequestCount(), 10_000);
-    return () => window.clearInterval(timer);
-  }, [refreshIncomingRequestCount]);
+    if (!token) return undefined;
+    let active = true;
+    const refresh = async () => {
+      const response = await apiFetch("/api/workspaces/requests/incoming", { headers: { Authorization: `Bearer ${token}` } });
+      if (response.ok) {
+        const items = await response.json() as unknown[];
+        if (active) setIncomingRequestCount(items.length);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 10_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [token]);
 
   const togglePanel = (panel: TopbarPanel) => {
     setActivePanel((current) => (current === panel ? null : panel));
@@ -115,7 +136,7 @@ function WorkspacePage() {
     setTabs((current) => current.filter((tab) => tab.id !== tabId));
     if (activeTabId === tabId) {
       setActiveTabId("my-workspace");
-      if (user?.workspaceId) setActiveWorkspaceId(user.workspaceId);
+      setSelectedWorkspaceId(null);
     }
   };
 
@@ -124,7 +145,7 @@ function WorkspacePage() {
     const tabId = `workspace:${workspaceId}`;
     setTabs((current) => current.some((tab) => tab.id === tabId) || !workspace ? current : [...current, { id: tabId, label: `${workspace.owner_name}'s Workspace`, icon: "ti-users", closeable: true }]);
     setActiveTabId(tabId);
-    setActiveWorkspaceId(workspaceId);
+    setSelectedWorkspaceId(workspaceId);
   };
 
   const leaveWorkspace = async (workspaceId: string) => {
@@ -141,7 +162,7 @@ function WorkspacePage() {
     setTabs((current) => current.filter((tab) => tab.id !== `workspace:${workspaceId}`));
     if (activeWorkspaceId === workspaceId) {
       setActiveTabId("my-workspace");
-      if (user?.workspaceId) setActiveWorkspaceId(user.workspaceId);
+      setSelectedWorkspaceId(null);
     }
     await workspaceAccess.refresh();
     showNotice("Left workspace.");
@@ -244,36 +265,39 @@ function WorkspacePage() {
   };
 
   return (
-    <main className="relative mx-auto flex h-screen max-h-screen w-full max-w-[1360px] overflow-hidden border-x border-gray-200 bg-white text-gray-900">
-      <div className="relative flex min-w-0 flex-1 flex-col">
+    <main className="relative mx-auto flex h-screen max-h-screen w-full max-w-[1360px] overflow-hidden bg-canvas font-sans text-ink">
+      <div className="relative flex min-w-0 flex-1 flex-col bg-canvas">
         <Topbar
           activePanel={activePanel}
           searchQuery={searchQuery}
           chatOpen={chatOpen}
           inboxCount={inboxCount}
           incomingRequestCount={incomingRequestCount}
-          userCode={user?.userCode ?? ""}
+          userCode={user?.userCode ?? "PREVIEW"}
+          canUpload={!sharedAccess}
           onTogglePanel={togglePanel}
           onSearchChange={setSearchQuery}
           onToggleChat={toggleChat}
         />
+        <HeroBanner canUpload={!sharedAccess} />
         {activePanel === "inbox" ? <InboxPanel token={token} onFocusFile={fileTree.focusFile} onFocusFolder={fileTree.focusFolder} onMoved={async () => { await fileTree.refreshTree(true); void window.docvault?.pullSync().catch(() => undefined); }} onChanged={() => void refreshInboxCount()} onNotify={showNotice} /> : null}
         {activePanel === "send" ? <SendPanel token={token} items={sendItems} onRemoveItem={(itemId) => setSendItemIds((current) => current.filter((id) => id !== itemId))} onSent={() => { setSendItemIds([]); multiSelect.clearChecked(); showNotice("Sent successfully."); }} /> : null}
         {activePanel === "share" ? <SharePanel onClose={() => setActivePanel(null)} onNotify={showNotice} onRequestsChanged={() => void refreshIncomingRequestCount()} /> : null}
-        {activePanel === "trash" ? <TrashPanel items={trash.items} loading={trash.loading} onRestore={(item) => { void trash.restore(item.id).then(async () => { await fileTree.refreshTree(); void window.docvault?.pullSync().catch(() => undefined); if (item.item_type === "file") fileTree.focusFile(item.item_id); else fileTree.focusFolder(item.item_id); showNotice(`Restored ${item.name}.`); }).catch((error: unknown) => showNotice(error instanceof Error ? error.message : "Unable to restore item.", true)); }} onPurge={(item) => { void trash.purge(item.id).then(() => showNotice(`Deleted ${item.name} permanently.`)).catch((error: unknown) => showNotice(error instanceof Error ? error.message : "Unable to delete item forever.", true)); }} onRestoreAll={() => { void trash.restoreAll().then(async () => { await fileTree.refreshTree(); void window.docvault?.pullSync().catch(() => undefined); showNotice("Restored all items from Trash."); }).catch((error: unknown) => showNotice(error instanceof Error ? error.message : "Unable to restore all items.", true)); }} onPurgeAll={() => { if (window.confirm("Delete every item in Trash permanently?")) void trash.purgeAll().then(() => showNotice("Deleted all Trash items permanently.")).catch((error: unknown) => showNotice(error instanceof Error ? error.message : "Unable to delete all items forever.", true)); }} /> : null}
+        {activePanel === "trash" ? <TrashPanel items={trash.items} loading={trash.loading} onRestore={(item) => { void trash.restore(item.id).then(async () => { await fileTree.refreshTree(); void window.docvault?.pullSync().catch(() => undefined); if (item.item_type === "file") fileTree.focusFile(item.item_id); else fileTree.focusFolder(item.item_id); showNotice(`Restored ${item.name}.`); }).catch((error: unknown) => showNotice(error instanceof Error ? error.message : "Unable to restore item.", true)); }} onPurge={(item) => { void trash.purge(item.id).then(() => showNotice(`Deleted ${item.name} permanently.`)).catch((error: unknown) => showNotice(error instanceof Error ? error.message : "Unable to delete item forever.", true)); }} onRestoreAll={() => { void trash.restoreAll().then(async () => { await fileTree.refreshTree(); void window.docvault?.pullSync().catch(() => undefined); showNotice("Restored all items from Trash."); }).catch((error: unknown) => showNotice(error instanceof Error ? error.message : "Unable to restore all items.", true)); }} onPurgeAll={() => { void trash.purgeAll().then(() => showNotice("Deleted all Trash items permanently.")).catch((error: unknown) => showNotice(error instanceof Error ? error.message : "Unable to delete all items forever.", true)); }} /> : null}
 
-        <TabBar tabs={tabs} activeTabId={activeTabId} onSelectTab={(tabId) => { setActiveTabId(tabId); if (tabId === "my-workspace" && user?.workspaceId) setActiveWorkspaceId(user.workspaceId); if (tabId.startsWith("workspace:")) setActiveWorkspaceId(tabId.slice("workspace:".length)); }} onCloseTab={closeTab} />
-        <FilterBar value={filters} onChange={setFilters} />
+        <div className="flex min-h-0 flex-1 flex-col gap-2 bg-canvas pt-2 font-sans">
+          <TabBar tabs={tabs} activeTabId={activeTabId} onSelectTab={(tabId) => { setActiveTabId(tabId); if (tabId === "my-workspace") setSelectedWorkspaceId(null); if (tabId.startsWith("workspace:")) setSelectedWorkspaceId(tabId.slice("workspace:".length)); }} onCloseTab={closeTab} />
+          <FilterBar value={filters} onChange={setFilters} />
 
-        <div className="flex min-h-0 flex-1">
+          <div className="relative mx-10 flex min-h-0 flex-1 gap-6 pb-6 max-md:mx-4 max-md:gap-3 max-md:pb-4">
           <Sidebar
             compact={sidebarCollapsed}
             width={sidebarWidth}
             onExpand={() => setSidebarCollapsed(false)}
             onCollapse={() => setSidebarCollapsed(true)}
-            onLogout={() => { logout(); navigate("/"); }}
+            onLogout={user ? () => { logout(); navigate("/"); } : undefined}
             onOpenSyncFolder={window.docvault ? () => { void window.docvault?.openSyncFolder(); } : undefined}
-            user={{ name: user?.name ?? "", userCode: user?.userCode ?? "" }}
+            user={{ name: user?.name ?? "Guest", userCode: user?.userCode ?? "Preview mode" }}
             accessible={workspaceAccess.accessible}
             members={workspaceAccess.members}
             activeWorkspaceId={activeWorkspaceId}
@@ -303,6 +327,8 @@ function WorkspacePage() {
             width={fileTreeWidth}
             allSelected={allSelectableIds.length > 0 && multiSelect.checkedCount === allSelectableIds.length}
             someSelected={multiSelect.checkedCount > 0 && multiSelect.checkedCount < allSelectableIds.length}
+            loading={fileTree.loading}
+            error={fileTree.error}
             onToggleFolder={fileTree.toggleFolder}
             onSelectFile={fileTree.selectFile}
             onToggleChecked={multiSelect.toggleChecked}
@@ -343,6 +369,7 @@ function WorkspacePage() {
           {fileTree.selectedFile ? (
             <div className="min-w-[360px] flex-1">
               <PreviewPanel
+                key={fileTree.selectedFile.id}
                 file={fileTree.selectedFile}
                 onClose={fileTree.closePreview}
                 onOpen={() => {
@@ -367,46 +394,51 @@ function WorkspacePage() {
           ) : null}
           {chatOpen ? (
             <>
-              <ResizeHandle label="Resize AI chat" onMouseDown={(event) => startResize("chat", event)} />
-              <ChatPanel
-                width={chatWidth}
-                onClose={() => setChatOpen(false)}
-                activeWorkspaceId={activeWorkspaceId}
-                attachedFileIds={
-                  multiSelect.checkedCount > 0
-                    ? [...multiSelect.checkedIds]
-                    : fileTree.selectedFile
-                      ? [fileTree.selectedFile.id]
-                      : []
-                }
-                onToolCompleted={async () => {
-                  await fileTree.refreshTree(true);
-                  await trash.load();
-                  await refreshInboxCount();
-                  await refreshIncomingRequestCount();
-                  await workspaceAccess.refresh();
-                  multiSelect.clearChecked();
-                  void window.docvault?.pullSync().catch(() => undefined);
-                  showNotice("Agent action completed.");
-                }}
-                onDownloadFiles={async (fileIds) => {
-                  await fileTree.downloadFiles(fileIds);
-                  showNotice("File downloaded successfully.");
-                }}
-                onSourcesFound={(sources) => {
-                  const firstSource = sources[0];
-                  if (!firstSource) return;
-                  setSearchQuery(firstSource.fileName);
-                  fileTree.focusFile(firstSource.fileId);
-                  window.setTimeout(() => setSearchQuery(""), 1400);
-                  showNotice(`Found ${sources.length} related file${sources.length === 1 ? "" : "s"}.`);
-                }}
-              />
+              <div className="max-[1360px]:hidden">
+                <ResizeHandle label="Resize AI chat" onMouseDown={(event) => startResize("chat", event)} />
+              </div>
+              <div className="max-[1360px]:absolute max-[1360px]:inset-y-0 max-[1360px]:right-0 max-[1360px]:z-30 max-[1360px]:overflow-hidden max-[1360px]:rounded-2xl max-[1360px]:shadow-xl">
+                <ChatPanel
+                  width={chatWidth}
+                  onClose={() => setChatOpen(false)}
+                  activeWorkspaceId={activeWorkspaceId}
+                  attachedFileIds={
+                    multiSelect.checkedCount > 0
+                      ? [...multiSelect.checkedIds]
+                      : fileTree.selectedFile
+                        ? [fileTree.selectedFile.id]
+                        : []
+                  }
+                  onToolCompleted={async () => {
+                    await fileTree.refreshTree(true);
+                    await trash.load();
+                    await refreshInboxCount();
+                    await refreshIncomingRequestCount();
+                    await workspaceAccess.refresh();
+                    multiSelect.clearChecked();
+                    void window.docvault?.pullSync().catch(() => undefined);
+                    showNotice("Agent action completed.");
+                  }}
+                  onDownloadFiles={async (fileIds) => {
+                    await fileTree.downloadFiles(fileIds);
+                    showNotice("File downloaded successfully.");
+                  }}
+                  onSourcesFound={(sources) => {
+                    const firstSource = sources[0];
+                    if (!firstSource) return;
+                    setSearchQuery(firstSource.fileName);
+                    fileTree.focusFile(firstSource.fileId);
+                    window.setTimeout(() => setSearchQuery(""), 1400);
+                    showNotice(`Found ${sources.length} related file${sources.length === 1 ? "" : "s"}.`);
+                  }}
+                />
+              </div>
             </>
           ) : null}
+          </div>
         </div>
       </div>
-      {notice ? <div className={`absolute bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-2 text-xs font-medium text-white shadow-lg ${notice.danger ? "bg-red-600" : "bg-gray-900"}`}>{notice.message}</div> : null}
+      {notice ? <div className={`absolute bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-2 text-xs font-medium text-white shadow-lg ${notice.danger ? "bg-red-600" : "bg-ink"}`}>{notice.message}</div> : null}
     </main>
   );
 }
@@ -460,11 +492,11 @@ function ResizeHandle({
     <button
       type="button"
       onMouseDown={onMouseDown}
-      className="group relative z-10 flex w-px shrink-0 cursor-col-resize items-center justify-center bg-transparent hover:bg-blue-100"
+          className="group relative z-10 -mx-6 flex w-6 shrink-0 cursor-col-resize items-center justify-center bg-transparent hover:bg-black/5"
       aria-label={label}
       title={label}
     >
-      <span className="absolute left-1/2 grid h-8 w-4 -translate-x-1/2 place-items-center rounded-full border border-blue-200 bg-white text-blue-500 opacity-0 shadow-sm transition group-hover:opacity-100">
+      <span className="absolute left-1/2 grid h-8 w-4 -translate-x-1/2 place-items-center rounded-full border border-black/5 bg-white text-muted opacity-0 shadow-sm transition group-hover:opacity-100">
         <i className="ti ti-arrows-horizontal text-xs" />
       </span>
     </button>

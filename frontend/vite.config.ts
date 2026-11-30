@@ -4,10 +4,9 @@ import tailwindcss from '@tailwindcss/vite'
 
 // https://vite.dev/config/
 export default defineConfig({
-  base: "./",
+  base: "/",
   plugins: [react(), tailwindcss()],
   server: {
-    allowedHosts: [".ngrok-free.dev"],
     proxy: {
       "/api": "http://localhost:3000",
     },

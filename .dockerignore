@@ -1,0 +1,12 @@
+.git
+.gitignore
+**/node_modules
+**/dist
+**/data
+**/.env
+**/.env.*
+!**/.env.example
+frontend/release*
+frontend/electron/
+frontend/*.zip
+frontend/*.exe

@@ -8,7 +8,7 @@ type SidebarProps = {
   width: number;
   onExpand: () => void;
   onCollapse: () => void;
-  onLogout: () => void;
+  onLogout?: () => void;
   onOpenSyncFolder?: () => void;
   user: { name: string; userCode: string };
   accessible: AccessibleWorkspace[];
@@ -37,7 +37,7 @@ function Sidebar({ compact = false, width, onExpand, onCollapse, onLogout, onOpe
             onExpand();
           }
         }}
-        className="flex w-12 shrink-0 cursor-pointer flex-col items-center border-r border-gray-200 bg-white py-3 hover:bg-gray-50"
+        className="card flex w-12 shrink-0 cursor-pointer flex-col items-center py-3 hover:bg-black/5"
         aria-label="Expand sidebar"
         title="Expand sidebar"
       >
@@ -45,7 +45,7 @@ function Sidebar({ compact = false, width, onExpand, onCollapse, onLogout, onOpe
         <CompactButton icon="ti-users" label="Workspaces" />
         <CompactButton icon="ti-user-share" label="Shared with" />
         <CompactButton icon="ti-category" label="Categories" />
-        <div className="mt-auto grid h-7 w-7 place-items-center rounded-full bg-blue-500 text-xs font-semibold text-white" title={`${user.name} - ${user.userCode}`}>
+        <div className="mt-auto grid h-7 w-7 place-items-center rounded-full bg-ink text-xs font-semibold text-white" title={`${user.name} - ${user.userCode}`}>
           {user.name[0]?.toUpperCase()}
         </div>
       </aside>
@@ -53,13 +53,13 @@ function Sidebar({ compact = false, width, onExpand, onCollapse, onLogout, onOpe
   }
 
   return (
-    <aside className="flex shrink-0 flex-col border-r border-gray-200 bg-white px-4 py-4" style={{ width }}>
+    <aside className="card flex shrink-0 flex-col px-4 py-4" style={{ width }}>
       <div className="mb-1 flex items-start">
         <SectionTitle className="mb-0">Workspaces Accessed</SectionTitle>
         <button
           type="button"
           onClick={onCollapse}
-          className="ml-auto grid h-7 w-7 place-items-center self-start rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+          className="ml-auto grid h-10 w-10 shrink-0 place-items-center self-start rounded-full text-muted transition hover:bg-black/5 hover:text-ink"
           aria-label="Collapse sidebar"
           title="Collapse sidebar"
         >
@@ -72,11 +72,11 @@ function Sidebar({ compact = false, width, onExpand, onCollapse, onLogout, onOpe
             <button
               type="button"
               onClick={() => onSelectWorkspace(workspace.id)}
-              className={`flex min-w-0 flex-1 items-center gap-2 rounded px-1 py-1 text-left text-[11px] ${activeWorkspaceId === workspace.id ? "bg-blue-50 text-blue-700" : "text-gray-700 hover:bg-gray-50"}`}
+              className={`flex min-w-0 flex-1 items-center gap-2 rounded-xl px-2 py-1.5 text-left text-[11px] transition ${activeWorkspaceId === workspace.id ? "bg-canvas text-ink" : "text-ink hover:bg-black/5"}`}
             >
               <i className="ti ti-users text-sm" />
               <span className="min-w-0 flex-1 truncate">{workspace.owner_name}'s Workspace</span>
-              <span className="text-[9px] text-gray-400">{workspace.permission === "view_download" ? "View+DL" : "View"}</span>
+              <span className="text-[9px] text-muted">{workspace.permission === "view_download" ? "View+DL" : "View"}</span>
             </button>
             <button
               type="button"
@@ -85,7 +85,7 @@ function Sidebar({ compact = false, width, onExpand, onCollapse, onLogout, onOpe
                 setMemberMenu(null);
                 setAccessMenu((current) => (current === workspace.id ? null : workspace.id));
               }}
-              className="grid h-6 w-6 place-items-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-black/5 hover:text-ink"
               aria-label={`Open ${workspace.owner_name} workspace menu`}
               title="Workspace options"
             >
@@ -107,23 +107,23 @@ function Sidebar({ compact = false, width, onExpand, onCollapse, onLogout, onOpe
             ) : null}
           </div>
         ))}
-        {accessible.length === 0 ? <p className="px-1 text-[10px] text-gray-400">No shared workspaces</p> : null}
+        {accessible.length === 0 ? <p className="px-1 text-[10px] text-muted">No shared workspaces</p> : null}
       </div>
 
       <SectionTitle className="mt-3">Shared With</SectionTitle>
       <div className="space-y-2">
         {members.map((member) => (
-          <div key={member.id} className="relative flex items-center gap-2 text-[11px] text-gray-800">
-            <i className="ti ti-user text-sm text-gray-500" />
+          <div key={member.id} className="relative flex items-center gap-2 text-[11px] text-ink">
+            <i className="ti ti-user text-sm text-muted" />
             <span className="min-w-0 flex-1 truncate">{member.name}</span>
-            <span className="text-[9px] text-gray-400">{member.permission === "view_download" ? "View+DL" : "View"}</span>
+            <span className="text-[9px] text-muted">{member.permission === "view_download" ? "View+DL" : "View"}</span>
             <button
               type="button"
               onClick={() => {
                 setAccessMenu(null);
                 setMemberMenu((current) => (current === member.id ? null : member.id));
               }}
-              className="grid h-5 w-5 place-items-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-700"
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted transition hover:bg-black/5 hover:text-ink"
               aria-label={`Open ${member.name} menu`}
               title="Member options"
             >
@@ -157,36 +157,38 @@ function Sidebar({ compact = false, width, onExpand, onCollapse, onLogout, onOpe
       </div>
 
       <SectionTitle className="mt-3">Categories</SectionTitle>
-      <div className="space-y-2">
+      <div className="space-y-1">
         {categories.map(({ name, count }) => (
-          <div key={name} className="flex items-center gap-2 text-[11px] text-gray-800">
+        <div key={name} className="flex items-center gap-2 rounded-xl px-2 py-2 text-[11px] text-ink transition duration-150 hover:bg-black/5">
             <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: categoryDots[name] }} />
             <span>{name}</span>
-            <span className="ml-auto text-gray-400">{count}</span>
+            <span className="ml-auto text-muted">{count}</span>
           </div>
         ))}
       </div>
 
-      <div className="group mt-auto flex items-center gap-2 border-t border-gray-200 pt-4">
-        <div className="grid h-7 w-7 place-items-center rounded-full bg-blue-500 text-xs font-semibold text-white">{user.name[0]?.toUpperCase()}</div>
+      <div className="group mt-auto flex items-center gap-2 border-t border-black/5 pt-4">
+        <div className="grid h-7 w-7 place-items-center rounded-full bg-ink text-xs font-semibold text-white">{user.name[0]?.toUpperCase()}</div>
         <div className="min-w-0 text-left">
-          <div className="truncate text-[11px] font-semibold text-gray-900">{user.name}</div>
-          <div className="text-[9px] text-gray-400">{user.userCode}</div>
+          <div className="truncate text-[11px] font-semibold text-ink">{user.name}</div>
+          <div className="text-[9px] text-muted">{user.userCode}</div>
         </div>
         {onOpenSyncFolder ? (
-          <button type="button" onClick={onOpenSyncFolder} className="ml-auto hidden h-7 w-7 place-items-center rounded-lg text-gray-400 hover:bg-blue-50 hover:text-blue-600 group-hover:grid" aria-label="Open sync folder" title="Open sync folder">
+          <button type="button" onClick={onOpenSyncFolder} className="ml-auto hidden h-10 w-10 shrink-0 place-items-center rounded-full text-muted hover:bg-black/5 hover:text-ink group-hover:grid" aria-label="Open sync folder" title="Open sync folder">
             <i className="ti ti-folder-symlink text-sm" />
           </button>
         ) : null}
-        <button
-          type="button"
-          onClick={onLogout}
-          className="ml-auto hidden h-7 w-7 place-items-center rounded-lg text-gray-400 hover:bg-red-50 hover:text-red-600 group-hover:grid"
-          aria-label="Log out"
-          title="Log out"
-        >
-          <i className="ti ti-logout text-sm" />
-        </button>
+        {onLogout ? (
+          <button
+            type="button"
+            onClick={onLogout}
+            className="ml-auto hidden h-10 w-10 shrink-0 place-items-center rounded-full text-muted hover:bg-black/5 hover:text-ink group-hover:grid"
+            aria-label="Log out"
+            title="Log out"
+          >
+            <i className="ti ti-logout text-sm" />
+          </button>
+        ) : null}
       </div>
     </aside>
   );
@@ -197,7 +199,7 @@ function CompactButton({ icon, label, onClick }: { icon: string; label: string; 
     <button
       type="button"
       onClick={onClick}
-      className="mb-2 grid h-8 w-8 place-items-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+      className="mb-2 grid h-10 w-10 shrink-0 place-items-center rounded-full text-muted hover:bg-black/5 hover:text-ink"
       aria-label={label}
       title={label}
     >
@@ -207,12 +209,12 @@ function CompactButton({ icon, label, onClick }: { icon: string; label: string; 
 }
 
 function Menu({ children, className }: { children: ReactNode; className: string }) {
-  return <div className={`absolute z-40 w-40 rounded-lg border border-gray-200 bg-white p-1 shadow-lg ${className}`}>{children}</div>;
+  return <div className={`absolute z-40 w-40 rounded-xl border border-black/5 bg-white p-1 shadow-lg ${className}`}>{children}</div>;
 }
 
 function MenuItem({ children, icon, danger = false, onClick }: { children: string; icon: string; danger?: boolean; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className={`flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] hover:bg-gray-50 ${danger ? "text-red-600" : "text-gray-700"}`}>
+    <button type="button" onClick={onClick} className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] hover:bg-black/5 ${danger ? "text-red-600" : "text-ink"}`}>
       <i className={`ti ${icon} text-sm`} />
       {children}
     </button>
@@ -220,7 +222,7 @@ function MenuItem({ children, icon, danger = false, onClick }: { children: strin
 }
 
 function SectionTitle({ children, className = "" }: { children: string; className?: string }) {
-  return <h2 className={`mb-3 text-[10px] font-semibold uppercase tracking-wider text-gray-400 ${className}`}>{children}</h2>;
+  return <h2 className={`mb-3 text-[10px] font-semibold uppercase tracking-[0.16em] text-muted ${className}`}>{children}</h2>;
 }
 
 export default Sidebar;

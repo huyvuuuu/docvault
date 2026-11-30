@@ -13,9 +13,7 @@ export function apiUrl(path: string): string {
 }
 
 export function apiHeaders(headers?: HeadersInit): Headers {
-  const nextHeaders = new Headers(headers);
-  nextHeaders.set("ngrok-skip-browser-warning", "true");
-  return nextHeaders;
+  return new Headers(headers);
 }
 
 export function apiFetch(input: string, init?: RequestInit): Promise<Response> {

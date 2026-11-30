@@ -3,7 +3,7 @@ import jwt from "jsonwebtoken";
 import { OAuth2Client } from "google-auth-library";
 import { Resend } from "resend";
 import { env } from "../config/env";
-import { createAuthUser, findAuthUserByEmail, getEmailCode, getOwnedWorkspaceId, recordEmailCodeAttempt, saveEmailCode, updateGoogleIdentity, useEmailCode } from "../respository/auth.repository";
+import { createAuthUser, findAuthUserByEmail, getEmailCode, getOwnedWorkspaceId, recordEmailCodeAttempt, reserveEmailCodeSendAttempt, saveEmailCode, updateGoogleIdentity, useEmailCode } from "../respository/auth.repository";
 
 export type AuthUser = { id: string; userCode: string; name: string; email: string; workspaceId: string };
 export class AuthError extends Error { constructor(public readonly statusCode: number, message: string) { super(message); } }
@@ -17,10 +17,10 @@ export const readSession = (token: string): AuthUser => {
   try { const payload = jwt.verify(token, env.jwtSecret) as jwt.JwtPayload; if (!payload.sub || !payload.userCode || !payload.name || !payload.email || !payload.workspaceId) throw new Error(); return { id: String(payload.sub), userCode: String(payload.userCode), name: String(payload.name), email: String(payload.email), workspaceId: String(payload.workspaceId) }; }
   catch { throw new AuthError(401, "Your session is invalid or expired."); }
 };
-export function googleAuthorizationUrl(client = "web", desktopCallback?: string): string {
+export function googleAuthorizationUrl(client = "web", desktopCallback?: string, webState?: string): string {
   const state = client === "desktop" && desktopCallback
     ? `desktop:${Buffer.from(desktopCallback, "utf8").toString("base64url")}`
-    : client;
+    : webState ?? client;
   return google.generateAuthUrl({ access_type: "offline", scope: ["openid", "email", "profile"], prompt: "select_account", state });
 }
 export function createDesktopAuthRequest(): { requestId: string; authUrl: string } {
@@ -56,7 +56,9 @@ export async function signInWithGoogle(code: string): Promise<AuthUser> {
 }
 export async function sendEmailOtp(emailInput: unknown): Promise<void> {
   if (typeof emailInput !== "string" || !/^\S+@\S+\.\S+$/.test(emailInput.trim())) throw new AuthError(400, "Enter a valid email address.");
-  const email = emailInput.trim().toLowerCase(); const code = String(crypto.randomInt(100000, 1000000));
+  const email = emailInput.trim().toLowerCase();
+  if (!reserveEmailCodeSendAttempt(email)) throw new AuthError(429, "Please wait before requesting another verification code.");
+  const code = String(crypto.randomInt(100000, 1000000));
   saveEmailCode(email, crypto.createHash("sha256").update(code).digest("hex"), new Date(Date.now() + 10 * 60_000).toISOString());
   const { error } = await resend.emails.send({ from: env.emailFrom, to: [email], subject: "Your DocVault verification code", html: `<p>Your DocVault code is <strong style="font-size:24px;letter-spacing:4px">${code}</strong>.</p><p>It expires in 10 minutes.</p>` });
   if (error) throw new AuthError(502, "Unable to send verification email.");
