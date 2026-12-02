@@ -232,6 +232,25 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
     return () => window.clearInterval(timer);
   }, [active, syncNow]);
 
+  // Another computer on the same account can start or stop syncing, or change files, at any time.
+  // Check the computer list and the tree regularly, and whenever this tab comes back into view.
+  useEffect(() => {
+    if (!token) return undefined;
+    const check = () => {
+      if (document.visibilityState !== "visible") return;
+      void refreshRemote();
+      latest.current.onServerChanged();
+    };
+    const timer = window.setInterval(check, pollIntervalMs);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("focus", check);
+    };
+  }, [token, refreshRemote]);
+
   const addLink = useCallback(async (handle: FileSystemDirectoryHandle) => {
     const link: StoredLink = { id: crypto.randomUUID(), name: handle.name, handle };
     stored.current = [...stored.current, link];
