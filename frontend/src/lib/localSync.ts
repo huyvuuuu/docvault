@@ -11,6 +11,8 @@ export type SyncResult = {
   downloaded: number;
   uploaded: number;
   removed: number;
+  /** Items deleted on this computer that this run moved to Trash in Stargate. */
+  trashed: number;
   /** Files left out because they are over the 100 MB limit. */
   skipped: number;
   /** True when this run created the workspace folder, so the tree needs a refresh. */
@@ -71,6 +73,22 @@ async function removeLocal(root: FileSystemDirectoryHandle, path: string, recurs
     throw error;
   }
 }
+
+// Every file and folder inside the linked folder on this computer, keyed like SyncState.
+async function scanLocal(directory: FileSystemDirectoryHandle, prefix: string, found: { files: Set<string>; folders: Set<string> }): Promise<void> {
+  for (const entry of await listEntries(directory)) {
+    if (shouldIgnore(entry.name, entry.kind)) continue;
+    const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.kind === "directory") {
+      found.folders.add(canonical(relativePath));
+      await scanLocal(entry as FileSystemDirectoryHandle, relativePath, found);
+    } else {
+      found.files.add(canonical(relativePath));
+    }
+  }
+}
+
+const isInside = (key: string, folderKey: string) => key.startsWith(`${folderKey}/`);
 
 function findFolderById(folders: TreeFolder[] | undefined, id: string): TreeFolder | undefined {
   for (const folder of folders ?? []) {
@@ -207,6 +225,7 @@ export async function runSync(options: {
   const serverFiles: Record<string, string> = {};
   const serverFolders: Record<string, string> = {};
   const fileIds: Record<string, string> = {};
+  const folderIds: Record<string, string> = {};
   const syncedFolderIds: string[] = [linked.id];
   const visit = (folder: TreeFolder, parent: string) => {
     for (const file of folder.files ?? []) {
@@ -217,7 +236,7 @@ export async function runSync(options: {
     for (const child of folder.children ?? []) {
       const childPath = parent ? `${parent}/${safeSegment(child.name)}` : safeSegment(child.name);
       serverFolders[canonical(childPath)] = childPath;
-      if (child.id) syncedFolderIds.push(child.id);
+      if (child.id) { syncedFolderIds.push(child.id); folderIds[canonical(childPath)] = child.id; }
       visit(child, childPath);
     }
   };
@@ -233,6 +252,44 @@ export async function runSync(options: {
     .sort((left, right) => right[1].split("/").length - left[1].split("/").length);
   for (const [, path] of goneFolders) {
     if (await removeLocal(root, path, true)) removed += 1;
+  }
+
+  // Items that were here last time but were deleted on this computer go to Trash in Stargate,
+  // instead of being downloaded again. Trash keeps them for 30 days.
+  const local = { files: new Set<string>(), folders: new Set<string>() };
+  await scanLocal(root, "", local);
+  const hadItems = Object.keys(previous.files).length + Object.keys(previous.folders).length > 0;
+  const localEmpty = local.files.size === 0 && local.folders.size === 0;
+  let trashed = 0;
+  // A folder that suddenly reads as completely empty is more likely a drive or permission problem than a
+  // deliberate delete of everything, so nothing is trashed then; the files come back from Stargate.
+  if (hadItems && !localEmpty) {
+    const trashOnServer = async (kind: "files" | "folders", id: string) => {
+      const response = await apiFetch(`/api/workspaces/${kind}/${id}`, { method: "DELETE", headers });
+      if (!response.ok && response.status !== 404) throw new Error(await readError(response, "Unable to move a deleted item to Trash"));
+    };
+    // Deleting a folder takes everything inside it, so only the top-most missing folders are sent.
+    const goneHere = Object.keys(previous.folders)
+      .filter((key) => serverFolders[key] && !local.folders.has(key))
+      .sort((left, right) => left.split("/").length - right.split("/").length);
+    const trashedFolders: string[] = [];
+    for (const key of goneHere) {
+      if (trashedFolders.some((parent) => isInside(key, parent))) continue;
+      await trashOnServer("folders", folderIds[key]);
+      trashedFolders.push(key);
+      trashed += 1;
+    }
+    for (const key of Object.keys(serverFolders)) {
+      if (trashedFolders.some((parent) => key === parent || isInside(key, parent))) delete serverFolders[key];
+    }
+    for (const key of Object.keys(serverFiles)) {
+      if (trashedFolders.some((parent) => isInside(key, parent))) { delete serverFiles[key]; continue; }
+      if (previous.files[key] && !local.files.has(key)) {
+        await trashOnServer("files", fileIds[key]);
+        delete serverFiles[key];
+        trashed += 1;
+      }
+    }
   }
 
   // Server -> local.
@@ -261,5 +318,5 @@ export async function runSync(options: {
   const context: PushContext = { workspaceId, headers, serverPrefix: linked.name, files: { ...serverFiles }, folders: { ...serverFolders }, skipped: [], uploadedFiles: 0, onProgress };
   const uploaded = await pushDirectory(root, "", context);
 
-  return { state: { files: context.files, folders: context.folders }, downloaded, uploaded, removed, created, skipped: context.skipped.length, folderId: linked.id, syncedFolderIds };
+  return { state: { files: context.files, folders: context.folders }, downloaded, uploaded, removed, trashed, created, skipped: context.skipped.length, folderId: linked.id, syncedFolderIds };
 }

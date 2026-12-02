@@ -133,14 +133,15 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
       setLinks((current) => current.map((item) => (item.id === id ? { ...item, folderId: result.folderId, status: "idle", progress: undefined, error: undefined } : item)));
       if (result.skipped) latest.current.notify(`${result.skipped} file${result.skipped === 1 ? " is" : "s are"} over 100 MB and ${result.skipped === 1 ? "was" : "were"} left out.`, true);
 
-      const changed = Boolean(result.downloaded || result.uploaded || result.removed || result.created);
+      const changed = Boolean(result.downloaded || result.uploaded || result.removed || result.trashed || result.created);
       const parts = [
         result.downloaded ? `${result.downloaded} downloaded` : "",
         result.uploaded ? `${result.uploaded} uploaded` : "",
         result.removed ? `${result.removed} removed` : "",
+        result.trashed ? `${result.trashed} moved to Trash` : "",
       ].filter(Boolean);
       if (parts.length) latest.current.notify(`${link.name}: ${parts.join(", ")}.`);
-      if (result.uploaded || result.created) latest.current.onServerChanged();
+      if (result.uploaded || result.trashed || result.created) latest.current.onServerChanged();
 
       // Tell the server which computer this folder is synced on. Skipped between heartbeats when nothing changed.
       const due = Date.now() - (lastHeartbeat.current.get(id) ?? 0) > heartbeatMs;
