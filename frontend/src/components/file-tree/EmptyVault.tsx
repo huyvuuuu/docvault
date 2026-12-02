@@ -47,7 +47,7 @@ function EmptyVault({ userCode, onUploadFiles, onSyncFolder, onNotify }: EmptyVa
       >
         <div className="flex max-w-lg flex-col items-center gap-3.5 text-center">
           <div className="grid h-22 w-22 place-items-center rounded-3xl bg-gray-100 text-gray-800"><i className="ti ti-folder-up text-5xl" /></div>
-          <h2 className="text-2xl font-semibold text-gray-950">Your workspace</h2>
+          <h2 className="text-2xl font-semibold text-gray-950">Your workspace is empty</h2>
           <p className="text-sm leading-relaxed text-gray-500">Add your first files to preview them, search inside them and ask the AI assistant about them. You can drop them anywhere on this page.</p>
         </div>
 
