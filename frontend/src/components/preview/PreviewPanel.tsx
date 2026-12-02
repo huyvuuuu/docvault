@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import * as XLSX from "xlsx";
 import { fileTypeStyles } from "../../lib/constants";
+import FileTypeIcon from "../common/FileTypeIcon";
 import type { DocFile } from "../../types/file";
 import { apiFetch, apiHeaders, apiUrl } from "../../lib/api";
 
@@ -27,7 +28,6 @@ function PreviewPanel({ file, onClose, onOpen, onDownload, canDownload = true }:
   const [zoom, setZoom] = useState(100);
   const [notes, setNotes] = useState<Note[]>([]);
   const [noteText, setNoteText] = useState("");
-  const typeStyle = fileTypeStyles[file.type];
 
   useEffect(() => {
     setActiveTab("preview");
@@ -58,7 +58,7 @@ function PreviewPanel({ file, onClose, onOpen, onDownload, canDownload = true }:
   return (
     <section className="relative flex h-full min-w-0 flex-1 flex-col bg-gray-50">
       <header className="@container flex h-16 shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-5">
-        <i className={`ti ${typeStyle.icon} text-lg ${typeStyle.color}`} />
+        <FileTypeIcon type={file.type} size={28} />
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-[13px] font-medium text-gray-950">{file.name}</h2>
           <p className="hidden truncate text-[11px] text-gray-500 @2xl:block">
@@ -120,7 +120,7 @@ function FilePreview({ file, zoom, setZoom }: { file: DocFile; zoom: number; set
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-11 shrink-0 items-center gap-2 border-b border-gray-200 bg-white px-5 text-gray-700">
         <span className="flex items-center gap-2 text-[11px] font-medium text-gray-500">
-          <i className={`ti ${typeStyle.icon} text-sm ${typeStyle.color}`} />
+          <FileTypeIcon type={file.type} size={16} />
           {typeStyle.label} preview
         </span>
         <div className="flex-1" />
@@ -137,14 +137,14 @@ function FilePreview({ file, zoom, setZoom }: { file: DocFile; zoom: number; set
 
       <div className="min-h-0 flex-1 overflow-auto bg-gray-100 p-6">
         <div className="mx-auto w-max pb-8">
-          <PreviewContent file={file} zoom={zoom} typeStyle={typeStyle} />
+          <PreviewContent file={file} zoom={zoom} />
         </div>
       </div>
     </div>
   );
 }
 
-function PreviewContent({ file, zoom, typeStyle }: { file: DocFile; zoom: number; typeStyle: { icon: string; color: string; label: string } }) {
+function PreviewContent({ file, zoom }: { file: DocFile; zoom: number }) {
   const token = localStorage.getItem("docvault.session") ?? "";
   const authHeaders = apiHeaders({ Authorization: `Bearer ${token}` });
   const source = apiUrl(`/api/workspaces/files/${file.id}/content?token=${encodeURIComponent(token)}`);
@@ -156,7 +156,7 @@ function PreviewContent({ file, zoom, typeStyle }: { file: DocFile; zoom: number
   if (file.type === "png" || file.type === "jpg") return <ImagePreview fileName={file.name} source={source} token={token} zoom={zoom} />;
   if (file.type === "md") return <pre className="whitespace-pre-wrap border border-gray-200 bg-white p-8 text-sm text-gray-800 shadow-sm" style={{ width: `${680 * (zoom / 100)}px`, minHeight: `${720 * (zoom / 100)}px` }}>{text}</pre>;
   if (file.type === "xlsx") return <ExcelPreview source={source} zoom={zoom} />;
-  return <article className="grid place-items-center border border-gray-200 bg-white text-gray-950 shadow-sm" style={{ width: `${520 * (zoom / 100)}px`, minHeight: `${720 * (zoom / 100)}px` }}><div className="flex max-w-72 flex-col items-center gap-3 px-8 text-center"><i className={`ti ${typeStyle.icon} text-3xl ${typeStyle.color}`} /><p className="break-all text-sm font-medium">{file.name}</p><p className="text-xs text-gray-400">This format needs server-side conversion before it can be previewed.</p></div></article>;
+  return <article className="grid place-items-center border border-gray-200 bg-white text-gray-950 shadow-sm" style={{ width: `${520 * (zoom / 100)}px`, minHeight: `${720 * (zoom / 100)}px` }}><div className="flex max-w-72 flex-col items-center gap-3 px-8 text-center"><FileTypeIcon type={file.type} size={48} /><p className="break-all text-sm font-medium">{file.name}</p><p className="text-xs text-gray-400">This format needs server-side conversion before it can be previewed.</p></div></article>;
 }
 
 function ImagePreview({ fileName, source, token, zoom }: { fileName: string; source: string; token: string; zoom: number }) {
@@ -186,23 +186,27 @@ function ImagePreview({ fileName, source, token, zoom }: { fileName: string; sou
 
 function PdfPreview({ fileName, source, style }: { fileName: string; source: string; style: { width: string; height: string } }) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [isPage, setIsPage] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let objectUrl: string | null = null;
-    setPreviewUrl(null); setError(null);
+    setPreviewUrl(null); setError(null); setIsPage(false);
     void fetch(source, { headers: apiHeaders() }).then(async (response) => {
       if (!response.ok) {
         const body = (await response.json().catch(() => ({}))) as { message?: string };
         throw new Error(body.message ?? "Unable to create preview.");
       }
-      objectUrl = URL.createObjectURL(await response.blob());
+      const blob = await response.blob();
+      setIsPage(blob.type.startsWith("text/html"));
+      objectUrl = URL.createObjectURL(blob);
       setPreviewUrl(objectUrl);
     }).catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Unable to create preview."));
     return () => { if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [source]);
   if (error) return <div className="grid min-h-80 place-items-center border border-gray-200 bg-white px-8 text-center shadow-sm" style={style}><div><i className="ti ti-file-alert mb-3 text-2xl text-amber-500" /><p className="text-sm font-medium text-gray-800">Preview unavailable</p><p className="mt-1 max-w-80 text-xs text-gray-500">{error}</p></div></div>;
   if (!previewUrl) return <div className="grid min-h-80 place-items-center border border-gray-200 bg-white text-gray-400 shadow-sm" style={style}><i className="ti ti-loader-2 animate-spin text-lg" /></div>;
-  return <iframe title={fileName} src={previewUrl} className="border border-gray-200 bg-white shadow-sm" style={style} />;
+  // A Word document arrives as a web page: it runs in a sandbox with no scripts. A PDF needs the browser's own viewer.
+  return <iframe title={fileName} src={previewUrl} sandbox={isPage ? "" : undefined} className="border border-gray-200 bg-white shadow-sm" style={style} />;
 }
 
 function ExcelPreview({ source, zoom }: { source: string; zoom: number }) {

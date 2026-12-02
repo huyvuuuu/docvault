@@ -11,24 +11,24 @@ const findFolderByIdStatement = db.prepare("SELECT * FROM folders WHERE id = ?")
 const findFoldersByWorkspaceStatement = db.prepare(`
   SELECT * FROM folders
   WHERE workspace_id = ? AND deleted_at IS NULL
-  ORDER BY datetime(created_at) DESC, rowid DESC
+  ORDER BY created_at DESC, seq DESC
 `);
 const findChildFolderStatement = db.prepare(`
   SELECT * FROM folders
   WHERE workspace_id = ?
-    AND parent_folder_id IS ?
+    AND parent_folder_id IS NOT DISTINCT FROM ?
     AND name = ?
     AND deleted_at IS NULL
   LIMIT 1
 `);
 const renameFolderStatement = db.prepare(`
   UPDATE folders
-  SET name = ?, updated_at = CURRENT_TIMESTAMP
+  SET name = ?, updated_at = now()
   WHERE id = ? AND deleted_at IS NULL
 `);
 const updateFolderVisibilityStatement = db.prepare(`
   UPDATE folders
-  SET visibility = ?, updated_at = CURRENT_TIMESTAMP
+  SET visibility = ?, updated_at = now()
   WHERE id = ? AND deleted_at IS NULL
 `);
 const publishAncestorFoldersStatement = db.prepare(`
@@ -43,12 +43,12 @@ const publishAncestorFoldersStatement = db.prepare(`
     WHERE folders.deleted_at IS NULL
   )
   UPDATE folders
-  SET visibility = 'public', updated_at = CURRENT_TIMESTAMP
+  SET visibility = 'public', updated_at = now()
   WHERE id IN (SELECT id FROM ancestors)
 `);
 const moveFolderStatement = db.prepare(`
   UPDATE folders
-  SET parent_folder_id = ?, updated_at = CURRENT_TIMESTAMP
+  SET parent_folder_id = ?, updated_at = now()
   WHERE id = ? AND deleted_at IS NULL
 `);
 const softDeleteFolderStatement = db.prepare(`
@@ -59,7 +59,7 @@ const softDeleteFolderStatement = db.prepare(`
     WHERE folders.deleted_at IS NULL
   )
   UPDATE folders
-  SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+  SET deleted_at = now(), updated_at = now()
   WHERE id IN (SELECT id FROM descendants)
 `);
 const softDeleteFolderFilesStatement = db.prepare(`
@@ -70,57 +70,50 @@ const softDeleteFolderFilesStatement = db.prepare(`
     WHERE folders.deleted_at IS NULL
   )
   UPDATE files
-  SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+  SET deleted_at = now(), updated_at = now()
   WHERE folder_id IN (SELECT id FROM descendants) AND deleted_at IS NULL
 `);
 
-export function workspaceExists(workspaceId: string): boolean {
-  return Boolean(findWorkspaceStatement.get(workspaceId));
+export async function workspaceExists(workspaceId: string): Promise<boolean> {
+  return Boolean(await findWorkspaceStatement.get(workspaceId));
 }
 
-export function findFolderById(folderId: string): FolderRecord | undefined {
-  return findFolderStatement.get(folderId) as FolderRecord | undefined;
+export const findFolderById = (folderId: string) => findFolderStatement.get<FolderRecord>(folderId);
+
+export async function createFolder(input: CreateFolderInput & { id: string }): Promise<FolderRecord> {
+  await insertFolderStatement.run(input);
+  return (await findFolderByIdStatement.get<FolderRecord>(input.id))!;
 }
 
-export function createFolder(input: CreateFolderInput & { id: string }): FolderRecord {
-  insertFolderStatement.run(input);
-  return findFolderByIdStatement.get(input.id) as FolderRecord;
-}
+export const findFoldersByWorkspace = (workspaceId: string) => findFoldersByWorkspaceStatement.all<FolderRecord>(workspaceId);
 
-export function findFoldersByWorkspace(workspaceId: string): FolderRecord[] {
-  return findFoldersByWorkspaceStatement.all(workspaceId) as FolderRecord[];
-}
+export const findChildFolder = (workspaceId: string, parentFolderId: string | null, name: string) => findChildFolderStatement.get<FolderRecord>(workspaceId, parentFolderId, name);
 
-export function findChildFolder(workspaceId: string, parentFolderId: string | null, name: string): FolderRecord | undefined {
-  return findChildFolderStatement.get(workspaceId, parentFolderId, name) as FolderRecord | undefined;
-}
-
-export function renameFolder(folderId: string, name: string): FolderRecord | undefined {
-  renameFolderStatement.run(name, folderId);
+export async function renameFolder(folderId: string, name: string): Promise<FolderRecord | undefined> {
+  await renameFolderStatement.run(name, folderId);
   return findFolderById(folderId);
 }
 
-export function updateFolderVisibility(folderId: string, visibility: "public" | "private"): FolderRecord | undefined {
-  updateFolderVisibilityStatement.run(visibility, folderId);
+export async function updateFolderVisibility(folderId: string, visibility: "public" | "private"): Promise<FolderRecord | undefined> {
+  await updateFolderVisibilityStatement.run(visibility, folderId);
   return findFolderById(folderId);
 }
 
-export function publishFolderAncestors(folderId: string): void {
-  publishAncestorFoldersStatement.run(folderId);
+export async function publishFolderAncestors(folderId: string): Promise<void> {
+  await publishAncestorFoldersStatement.run(folderId);
 }
 
-export function moveFolder(folderId: string, parentFolderId: string | null): FolderRecord | undefined {
-  moveFolderStatement.run(parentFolderId, folderId);
+export async function moveFolder(folderId: string, parentFolderId: string | null): Promise<FolderRecord | undefined> {
+  await moveFolderStatement.run(parentFolderId, folderId);
   return findFolderById(folderId);
 }
 
-export function softDeleteFolder(folderId: string): boolean {
-  const folder = findFolderById(folderId);
+export async function softDeleteFolder(folderId: string): Promise<boolean> {
+  const folder = await findFolderById(folderId);
   if (!folder) return false;
-  const deleteTree = db.transaction(() => {
-    softDeleteFolderFilesStatement.run(folderId);
-    softDeleteFolderStatement.run(folderId);
+  await db.transaction(async () => {
+    await softDeleteFolderFilesStatement.run(folderId);
+    await softDeleteFolderStatement.run(folderId);
   });
-  deleteTree();
   return true;
 }

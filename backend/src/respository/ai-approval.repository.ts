@@ -29,21 +29,21 @@ const getApprovalStatement = db.prepare(`
 `);
 const markDeniedStatement = db.prepare(`
   UPDATE ai_agent_approvals
-  SET status = 'denied', result_message = ?, decided_at = CURRENT_TIMESTAMP
+  SET status = 'denied', result_message = ?, decided_at = now()
   WHERE id = ? AND user_id = ? AND status = 'pending'
 `);
 const markExecutedStatement = db.prepare(`
   UPDATE ai_agent_approvals
-  SET status = 'executed', result_message = ?, decided_at = CURRENT_TIMESTAMP, executed_at = CURRENT_TIMESTAMP
+  SET status = 'executed', result_message = ?, decided_at = now(), executed_at = now()
   WHERE id = ? AND user_id = ? AND status = 'pending'
 `);
 const markFailedStatement = db.prepare(`
   UPDATE ai_agent_approvals
-  SET status = 'failed', result_message = ?, decided_at = CURRENT_TIMESTAMP
+  SET status = 'failed', result_message = ?, decided_at = now()
   WHERE id = ? AND user_id = ? AND status = 'pending'
 `);
 
-export function createAiApproval(input: {
+export async function createAiApproval(input: {
   id: string;
   userId: string;
   sessionId: string;
@@ -51,8 +51,8 @@ export function createAiApproval(input: {
   actionName: string;
   message: string;
   action: AiToolAction;
-}): void {
-  insertApprovalStatement.run(
+}): Promise<void> {
+  await insertApprovalStatement.run(
     input.id,
     input.userId,
     input.sessionId,
@@ -63,19 +63,19 @@ export function createAiApproval(input: {
   );
 }
 
-export function getPendingAiApproval(userId: string, approvalId: string): AiApprovalRecord | undefined {
-  const approval = getApprovalStatement.get(approvalId, userId) as AiApprovalRecord | undefined;
+export async function getPendingAiApproval(userId: string, approvalId: string): Promise<AiApprovalRecord | undefined> {
+  const approval = await getApprovalStatement.get<AiApprovalRecord>(approvalId, userId);
   return approval?.status === "pending" ? approval : undefined;
 }
 
-export function markAiApprovalDenied(userId: string, approvalId: string, message: string): boolean {
-  return markDeniedStatement.run(message, approvalId, userId).changes > 0;
+export async function markAiApprovalDenied(userId: string, approvalId: string, message: string): Promise<boolean> {
+  return (await markDeniedStatement.run(message, approvalId, userId)).changes > 0;
 }
 
-export function markAiApprovalExecuted(userId: string, approvalId: string, message: string): boolean {
-  return markExecutedStatement.run(message, approvalId, userId).changes > 0;
+export async function markAiApprovalExecuted(userId: string, approvalId: string, message: string): Promise<boolean> {
+  return (await markExecutedStatement.run(message, approvalId, userId)).changes > 0;
 }
 
-export function markAiApprovalFailed(userId: string, approvalId: string, message: string): boolean {
-  return markFailedStatement.run(message, approvalId, userId).changes > 0;
+export async function markAiApprovalFailed(userId: string, approvalId: string, message: string): Promise<boolean> {
+  return (await markFailedStatement.run(message, approvalId, userId)).changes > 0;
 }

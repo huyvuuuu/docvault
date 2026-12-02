@@ -2,10 +2,21 @@ import { useState } from "react";
 import { visibilityIcon } from "../../lib/constants";
 import { sortFiles, sortFolders } from "../../lib/fileSort";
 import type { Folder, Visibility } from "../../types/file";
+import type { SyncLink } from "../../lib/syncApi";
 import FileNode from "./FileNode";
+
+export type FolderSyncInfo = {
+  thisDeviceId: string;
+  /** Folders mirrored on this computer (the linked folder and everything inside it). */
+  syncedFolderIds: ReadonlySet<string>;
+  /** Computers a folder is linked on, keyed by the linked (top) folder id. */
+  folderDevices: Record<string, SyncLink[]>;
+  onOpenDetails: (folderId: string) => void;
+};
 
 type FolderNodeProps = {
   folder: Folder;
+  syncInfo?: FolderSyncInfo;
   isOpen: boolean;
   openFolderIds: Set<string>;
   selectedFileId: string | null;
@@ -46,6 +57,7 @@ type FolderNodeProps = {
 
 function FolderNode({
   folder,
+  syncInfo,
   isOpen,
   openFolderIds,
   selectedFileId,
@@ -90,6 +102,15 @@ function FolderNode({
   const menuId = `folder-${folder.id}`;
   const menuOpen = openActionMenuId === menuId;
   const editing = editingFolderId === folder.id;
+  const syncRoot = syncInfo?.folderDevices[folder.id] ?? [];
+  const synced = syncInfo?.syncedFolderIds.has(folder.id) ?? false;
+  const otherDevices = syncRoot.filter((link) => link.deviceId !== syncInfo?.thisDeviceId);
+  const syncNames = syncRoot.map((link) => (link.deviceId === syncInfo?.thisDeviceId ? `${link.deviceName} (this computer)` : link.deviceName)).join(", ");
+  const folderIcon = synced
+    ? <i className="ti ti-folder-symlink text-base text-blue-500" title={syncRoot.length ? `Synced with ${syncNames}` : "Synced to your local folder"} />
+    : otherDevices.length > 0
+      ? <i className="ti ti-folder-symlink text-base text-blue-300" title={`Synced on ${syncNames}`} />
+      : <i className={`ti ${isOpen ? "ti-folder-open" : "ti-folder"} text-base text-amber-500`} />;
   const [draftName, setDraftName] = useState(folder.name);
   const [isDragTarget, setIsDragTarget] = useState(false);
 
@@ -121,7 +142,7 @@ function FolderNode({
         onDragOver={(event) => { if (!readOnly && event.dataTransfer.types.includes("application/x-docvault-file")) { event.preventDefault(); setIsDragTarget(true); } }}
         onDragLeave={() => setIsDragTarget(false)}
         onDrop={(event) => { const sourceId = event.dataTransfer.getData("application/x-docvault-file"); if (!readOnly && sourceId) { event.preventDefault(); event.stopPropagation(); onDropOnFolder?.(sourceId, folder.id); } setIsDragTarget(false); }}
-        className={`group relative flex h-8 w-full items-center gap-1.5 pr-3 text-left text-xs text-gray-900 hover:bg-gray-50 ${flashFolderId === folder.id ? "animate-pulse bg-blue-100 ring-1 ring-inset ring-blue-300" : ""} ${isDragTarget ? "bg-blue-50 ring-1 ring-inset ring-blue-400" : ""}`}
+        className={`group relative flex h-9 w-full items-center gap-1.5 pr-3 text-left text-[13px] text-gray-900 hover:bg-gray-200/60 ${flashFolderId === folder.id ? "animate-pulse bg-blue-100 ring-1 ring-inset ring-blue-300" : ""} ${isDragTarget ? "bg-blue-50 ring-1 ring-inset ring-blue-400" : ""}`}
         style={{ paddingLeft: `${12 + depth * 18}px` }}
       >
         {!readOnly ? <span
@@ -150,7 +171,7 @@ function FolderNode({
         {editing ? (
           <div className="flex min-w-0 flex-1 items-center gap-1.5">
             <i className={`ti ${isOpen ? "ti-chevron-down" : "ti-chevron-right"} text-xs text-gray-500`} />
-            <i className={`ti ${isOpen ? "ti-folder-open" : "ti-folder"} text-base text-amber-500`} />
+            {folderIcon}
             <input
               autoFocus
               value={draftName}
@@ -175,7 +196,7 @@ function FolderNode({
             className="flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left"
           >
             <i className={`ti ${isOpen ? "ti-chevron-down" : "ti-chevron-right"} text-xs text-gray-500`} />
-            <i className={`ti ${isOpen ? "ti-folder-open" : "ti-folder"} text-base text-amber-500`} />
+            {folderIcon}
             <span className="truncate">{folder.name}</span>
           </button>
         )}
@@ -214,6 +235,7 @@ function FolderNode({
             onSend={() => onSend([folder.id, ...getAllFiles(folder).map((file) => file.id)])}
             onDelete={() => void onDeleteItems([folder.id])}
             onSetVisibility={(visibility) => { void onSetFolderVisibility(folder.id, visibility); onOpenActionMenu(null); }}
+            onSyncDetails={syncRoot.length > 0 ? () => { syncInfo?.onOpenDetails(folder.id); onOpenActionMenu(null); } : undefined}
           />
         ) : null}
       </div>
@@ -255,6 +277,7 @@ function FolderNode({
             <FolderNode
               key={child.id}
               folder={child}
+              syncInfo={syncInfo}
               isOpen={openFolderIds.has(child.id)}
               openFolderIds={openFolderIds}
               selectedFileId={selectedFileId}
@@ -315,6 +338,7 @@ function FolderActionsMenu({
   onSend,
   onDelete,
   onSetVisibility,
+  onSyncDetails,
 }: {
   folder: Folder;
   pinned: boolean;
@@ -327,6 +351,7 @@ function FolderActionsMenu({
   onSend: () => void;
   onDelete: () => void;
   onSetVisibility: (visibility: Visibility) => void;
+  onSyncDetails?: () => void;
 }) {
   return (
     <div
@@ -346,6 +371,7 @@ function FolderActionsMenu({
       <MenuButton icon="ti-folder-up" label="Upload folder" onClick={onUploadFolder} />
       <MenuButton icon="ti-download" label="Download" onClick={onDownload} />
       <MenuButton icon="ti-send" label="Send" onClick={onSend} />
+      {onSyncDetails ? <MenuButton icon="ti-folder-symlink" label="Sync details" onClick={onSyncDetails} /> : null}
       <div className="my-1 h-px bg-gray-100" />
       <MenuButton
         icon="ti-world"

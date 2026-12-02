@@ -16,8 +16,8 @@ const findFilesByWorkspaceStatement = db.prepare(`
       WHEN 'zip' THEN 7
       ELSE 8
     END,
-    datetime(created_at) DESC,
-    rowid DESC
+    created_at DESC,
+    seq DESC
 `);
 const insertFileStatement = db.prepare(`
   INSERT INTO files (
@@ -28,61 +28,58 @@ const insertFileStatement = db.prepare(`
     @sizeBytes, @sortOrder, @storagePath, 'private', @createdBy
   )
 `);
-
-export function findFilesByWorkspace(workspaceId: string): FileRecord[] {
-  return findFilesByWorkspaceStatement.all(workspaceId) as FileRecord[];
-}
-
-export function createFile(input: CreateFileInput): FileRecord {
-  insertFileStatement.run(input);
-  return db.prepare("SELECT * FROM files WHERE id = ?").get(input.id) as FileRecord;
-}
-
+const selectFileStatement = db.prepare("SELECT * FROM files WHERE id = ?");
 const findFileByIdStatement = db.prepare("SELECT * FROM files WHERE id = ? AND deleted_at IS NULL");
 const renameFileStatement = db.prepare(`
   UPDATE files
-  SET name = ?, updated_at = CURRENT_TIMESTAMP
+  SET name = ?, updated_at = now()
   WHERE id = ? AND deleted_at IS NULL
 `);
 const updateFileVisibilityStatement = db.prepare(`
   UPDATE files
-  SET visibility = ?, updated_at = CURRENT_TIMESTAMP
+  SET visibility = ?, updated_at = now()
   WHERE id = ? AND deleted_at IS NULL
 `);
 const softDeleteFileStatement = db.prepare(`
   UPDATE files
-  SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
+  SET deleted_at = now(), updated_at = now()
   WHERE id = ? AND deleted_at IS NULL
 `);
-const updatePreviewPathStatement = db.prepare("UPDATE files SET preview_path = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?");
-const moveFileStatement = db.prepare("UPDATE files SET folder_id = ?, sort_order = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND deleted_at IS NULL");
-const placementStatement = db.prepare("SELECT MAX(sort_order) AS max_order, MIN(sort_order) AS min_order FROM files WHERE workspace_id = ? AND folder_id IS ? AND file_type = ? AND deleted_at IS NULL AND id != ?");
+const moveFileStatement = db.prepare("UPDATE files SET folder_id = ?, sort_order = ?, updated_at = now() WHERE id = ? AND deleted_at IS NULL");
+const placementStatement = db.prepare("SELECT MAX(sort_order) AS max_order, MIN(sort_order) AS min_order FROM files WHERE workspace_id = ? AND folder_id IS NOT DISTINCT FROM ? AND file_type = ? AND deleted_at IS NULL AND id != ?");
+const countByStorageStatement = db.prepare("SELECT COUNT(*) AS count FROM files WHERE storage_path = ?");
 
-export function findFileById(fileId: string): FileRecord | undefined {
-  return findFileByIdStatement.get(fileId) as FileRecord | undefined;
+export const findFilesByWorkspace = (workspaceId: string) => findFilesByWorkspaceStatement.all<FileRecord>(workspaceId);
+
+export async function createFile(input: CreateFileInput): Promise<FileRecord> {
+  await insertFileStatement.run(input);
+  return (await selectFileStatement.get<FileRecord>(input.id))!;
 }
 
-export function renameFile(fileId: string, name: string): FileRecord | undefined {
-  renameFileStatement.run(name, fileId);
+export const findFileById = (fileId: string) => findFileByIdStatement.get<FileRecord>(fileId);
+
+export async function renameFile(fileId: string, name: string): Promise<FileRecord | undefined> {
+  await renameFileStatement.run(name, fileId);
   return findFileById(fileId);
 }
 
-export function updateFileVisibility(fileId: string, visibility: "public" | "private"): FileRecord | undefined {
-  updateFileVisibilityStatement.run(visibility, fileId);
+export async function updateFileVisibility(fileId: string, visibility: "public" | "private"): Promise<FileRecord | undefined> {
+  await updateFileVisibilityStatement.run(visibility, fileId);
   return findFileById(fileId);
 }
 
-export function softDeleteFile(fileId: string): boolean {
-  return softDeleteFileStatement.run(fileId).changes > 0;
+export async function softDeleteFile(fileId: string): Promise<boolean> {
+  return (await softDeleteFileStatement.run(fileId)).changes > 0;
 }
 
-export function updatePreviewPath(fileId: string, previewPath: string): void {
-  updatePreviewPathStatement.run(previewPath, fileId);
-}
-
-export function moveFile(file: FileRecord, folderId: string | null, placement: "top" | "bottom"): FileRecord | undefined {
-  const row = placementStatement.get(file.workspace_id, folderId, file.file_type, file.id) as { max_order: number | null; min_order: number | null };
+export async function moveFile(file: FileRecord, folderId: string | null, placement: "top" | "bottom"): Promise<FileRecord | undefined> {
+  const row = (await placementStatement.get<{ max_order: number | null; min_order: number | null }>(file.workspace_id, folderId, file.file_type, file.id))!;
   const sortOrder = placement === "top" ? (row.max_order ?? 0) + 1 : (row.min_order ?? 0) - 1;
-  moveFileStatement.run(folderId, sortOrder, file.id);
+  await moveFileStatement.run(folderId, sortOrder, file.id);
   return findFileById(file.id);
+}
+
+// Sent files are copies that share one stored object, so an object may be deleted only when nothing points at it.
+export async function isStorageKeyInUse(storageKey: string): Promise<boolean> {
+  return ((await countByStorageStatement.get<{ count: number }>(storageKey))?.count ?? 0) > 0;
 }

@@ -15,33 +15,33 @@ export class AiToolError extends Error {
   }
 }
 
-function requireOwnedItem(userId: string, itemId: string): "file" | "folder" {
-  const file = findFileById(itemId);
+async function requireOwnedItem(userId: string, itemId: string): Promise<"file" | "folder"> {
+  const file = await findFileById(itemId);
   if (file) {
-    requireWorkspaceOwner(userId, file.workspace_id);
+    await requireWorkspaceOwner(userId, file.workspace_id);
     return "file";
   }
 
-  const folder = findFolderById(itemId);
+  const folder = await findFolderById(itemId);
   if (folder) {
-    requireWorkspaceOwner(userId, folder.workspace_id);
+    await requireWorkspaceOwner(userId, folder.workspace_id);
     return "folder";
   }
 
   throw new AiToolError(404, "Selected item was not found.");
 }
 
-export function executeAgentTool(user: AuthUser, action: AiToolAction): string {
+export async function executeAgentTool(user: AuthUser, action: AiToolAction): Promise<string> {
   try {
     if (action.type === "delete_items") {
       const itemIds = [...new Set(action.itemIds)].filter(Boolean);
       if (!itemIds.length) throw new AiToolError(400, "Choose at least one item to delete.");
 
-      itemIds.forEach((itemId) => {
-        const itemType = requireOwnedItem(user.id, itemId);
-        if (itemType === "file") deleteWorkspaceFile(itemId, user.id);
-        else deleteWorkspaceFolder(itemId, user.id);
-      });
+      for (const itemId of itemIds) {
+        const itemType = await requireOwnedItem(user.id, itemId);
+        if (itemType === "file") await deleteWorkspaceFile(itemId, user.id);
+        else await deleteWorkspaceFolder(itemId, user.id);
+      }
 
       return `Moved ${itemIds.length} item${itemIds.length === 1 ? "" : "s"} to Trash.`;
     }
@@ -53,8 +53,8 @@ export function executeAgentTool(user: AuthUser, action: AiToolAction): string {
         throw new AiToolError(400, "Recipient ID must use the format DVT-1234.");
       }
 
-      itemIds.forEach((itemId) => requireOwnedItem(user.id, itemId));
-      createTransfers(user.id, action.recipientCode, itemIds);
+      for (const itemId of itemIds) await requireOwnedItem(user.id, itemId);
+      await createTransfers(user.id, action.recipientCode, itemIds);
 
       return `Sent ${itemIds.length} item${itemIds.length === 1 ? "" : "s"} to ${action.recipientCode}.`;
     }
@@ -63,11 +63,11 @@ export function executeAgentTool(user: AuthUser, action: AiToolAction): string {
       const name = action.name.trim();
       if (!name) throw new AiToolError(400, "New name is required.");
 
-      const itemType = requireOwnedItem(user.id, action.itemId);
+      const itemType = await requireOwnedItem(user.id, action.itemId);
       if (itemType === "file") {
-        updateWorkspaceFile(action.itemId, { name });
+        await updateWorkspaceFile(action.itemId, { name });
       } else {
-        updateWorkspaceFolder(action.itemId, { name });
+        await updateWorkspaceFolder(action.itemId, { name });
       }
 
       return `Renamed ${itemType} to "${name}".`;
@@ -77,11 +77,11 @@ export function executeAgentTool(user: AuthUser, action: AiToolAction): string {
       const itemIds = [...new Set(action.itemIds)].filter(Boolean);
       if (!itemIds.length) throw new AiToolError(400, "Choose at least one item.");
 
-      itemIds.forEach((itemId) => {
-        const itemType = requireOwnedItem(user.id, itemId);
-        if (itemType === "file") updateWorkspaceFile(itemId, { visibility: action.visibility });
-        else updateWorkspaceFolder(itemId, { visibility: action.visibility });
-      });
+      for (const itemId of itemIds) {
+        const itemType = await requireOwnedItem(user.id, itemId);
+        if (itemType === "file") await updateWorkspaceFile(itemId, { visibility: action.visibility });
+        else await updateWorkspaceFolder(itemId, { visibility: action.visibility });
+      }
 
       return `Set ${itemIds.length} item${itemIds.length === 1 ? "" : "s"} to ${action.visibility}.`;
     }
@@ -90,15 +90,15 @@ export function executeAgentTool(user: AuthUser, action: AiToolAction): string {
       const fileIds = [...new Set(action.fileIds)].filter(Boolean);
       if (!fileIds.length) throw new AiToolError(400, "Choose at least one file to move.");
       if (action.targetFolderId) {
-        const targetType = requireOwnedItem(user.id, action.targetFolderId);
+        const targetType = await requireOwnedItem(user.id, action.targetFolderId);
         if (targetType !== "folder") throw new AiToolError(400, "Move target must be a folder.");
       }
 
-      fileIds.forEach((fileId) => {
-        const itemType = requireOwnedItem(user.id, fileId);
+      for (const fileId of fileIds) {
+        const itemType = await requireOwnedItem(user.id, fileId);
         if (itemType !== "file") throw new AiToolError(400, "Agent can move files only for now.");
-        updateWorkspaceFile(fileId, { folderId: action.targetFolderId, placement: "top" });
-      });
+        await updateWorkspaceFile(fileId, { folderId: action.targetFolderId, placement: "top" });
+      }
 
       return `Moved ${fileIds.length} file${fileIds.length === 1 ? "" : "s"}.`;
     }
@@ -107,19 +107,19 @@ export function executeAgentTool(user: AuthUser, action: AiToolAction): string {
       const itemIds = [...new Set(action.itemIds)].filter(Boolean);
       if (!itemIds.length) throw new AiToolError(400, "Choose at least one item to move.");
       if (action.targetFolderId) {
-        const targetType = requireOwnedItem(user.id, action.targetFolderId);
+        const targetType = await requireOwnedItem(user.id, action.targetFolderId);
         if (targetType !== "folder") throw new AiToolError(400, "Move target must be a folder.");
       }
 
-      itemIds.forEach((itemId) => {
+      for (const itemId of itemIds) {
         if (itemId === action.targetFolderId) throw new AiToolError(400, "An item cannot be moved into itself.");
-        const itemType = requireOwnedItem(user.id, itemId);
+        const itemType = await requireOwnedItem(user.id, itemId);
         if (itemType === "file") {
-          updateWorkspaceFile(itemId, { folderId: action.targetFolderId, placement: "top" });
+          await updateWorkspaceFile(itemId, { folderId: action.targetFolderId, placement: "top" });
         } else {
-          updateWorkspaceFolder(itemId, { parentFolderId: action.targetFolderId });
+          await updateWorkspaceFolder(itemId, { parentFolderId: action.targetFolderId });
         }
-      });
+      }
 
       return `Moved ${itemIds.length} item${itemIds.length === 1 ? "" : "s"}.`;
     }
@@ -128,19 +128,19 @@ export function executeAgentTool(user: AuthUser, action: AiToolAction): string {
       if (!/^DVT-\d{4}$/.test(action.ownerCode)) {
         throw new AiToolError(400, "Owner ID must use the format DVT-1234.");
       }
-      requestWorkspaceAccess(user.id, action.ownerCode);
+      await requestWorkspaceAccess(user.id, action.ownerCode);
       return `Requested workspace access from ${action.ownerCode}.`;
     }
 
     if (action.type === "restore_trash_all") {
-      requireWorkspaceOwner(user.id, action.workspaceId);
-      const count = restoreAllWorkspaceTrashItems(action.workspaceId);
+      await requireWorkspaceOwner(user.id, action.workspaceId);
+      const count = await restoreAllWorkspaceTrashItems(action.workspaceId);
       return `Restored ${count} item${count === 1 ? "" : "s"} from Trash.`;
     }
 
     if (action.type === "purge_trash_all") {
-      requireWorkspaceOwner(user.id, action.workspaceId);
-      const count = purgeAllWorkspaceTrashItems(action.workspaceId);
+      await requireWorkspaceOwner(user.id, action.workspaceId);
+      const count = await purgeAllWorkspaceTrashItems(action.workspaceId);
       return `Permanently deleted ${count} item${count === 1 ? "" : "s"} from Trash.`;
     }
 

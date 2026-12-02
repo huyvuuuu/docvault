@@ -69,14 +69,14 @@ function scoreResult(query: string, result: AiSearchResult): number {
   }, 0);
 }
 
-function toFtsQuery(query: string): string {
+export function toFtsQuery(query: string): string {
   return query
     .split(/\s+/)
     .map((term) => term.replace(/[^a-z0-9_]/gi, ""))
     .filter((term) => term.length >= 2)
     .slice(0, 8)
-    .map((term) => `search_text:${term}*`)
-    .join(" OR ");
+    .map((term) => `${term}:*`)
+    .join(" | ");
 }
 
 export async function searchAccessibleWorkspaceItems(
@@ -86,14 +86,14 @@ export async function searchAccessibleWorkspaceItems(
 ): Promise<AiSearchResult[]> {
   if (!shouldSearchDocuments(message)) return [];
 
-  const access = requireWorkspaceView(userId, workspaceId);
+  const access = await requireWorkspaceView(userId, workspaceId);
   const includePrivate = access === "owner";
   const query = extractSearchQuery(message);
   const typeFilter = requestedFileTypes(message);
 
   const folderResults: AiSearchResult[] = typeFilter
     ? []
-    : findFoldersByWorkspace(workspaceId)
+    : (await findFoldersByWorkspace(workspaceId))
       .filter((folder) => includePrivate || folder.visibility === "public")
       .map((folder) => ({
         id: folder.id,
@@ -104,7 +104,7 @@ export async function searchAccessibleWorkspaceItems(
         folderId: folder.parent_folder_id,
       }));
 
-  const fileResults: FileRecord[] = findFilesByWorkspace(workspaceId)
+  const fileResults: FileRecord[] = (await findFilesByWorkspace(workspaceId))
     .filter((file) => includePrivate || file.visibility === "public")
     .filter((file) => fileTypeMatches(file.file_type, typeFilter))
     ;
@@ -125,7 +125,7 @@ export async function searchAccessibleWorkspaceItems(
 
   const ftsQuery = toFtsQuery(query);
   const contentResults: AiSearchResult[] = ftsQuery
-    ? searchDocumentChunks(workspaceId, ftsQuery)
+    ? (await searchDocumentChunks(workspaceId, ftsQuery))
       .filter((chunk) => includePrivate || chunk.visibility === "public")
       .filter((chunk) => fileTypeMatches(chunk.file_type, typeFilter))
       .map((chunk) => ({

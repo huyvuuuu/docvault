@@ -4,7 +4,8 @@ import { apiFetch } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
 
 type ChatPanelProps = {
-  width: number;
+  /** A pixel width for a side panel, or "fluid" to fill the screen it is on. */
+  width: number | "fluid";
   onClose: () => void;
   activeWorkspaceId: string;
   attachedFileIds?: string[];
@@ -50,7 +51,7 @@ function ChatPanel({
   attachedFileIds = [],
   onSourcesFound,
 }: ChatPanelProps) {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
@@ -232,9 +233,13 @@ function ChatPanel({
     }
   };
 
-  return (
-    <aside className="flex shrink-0 flex-col border-l border-gray-200 bg-white" style={{ width }}>
-      <header className="flex h-12 shrink-0 items-center border-b border-gray-200 bg-white px-4">
+  const fluid = width === "fluid";
+  const centered = fluid && messages.length === 0 && !historyOpen;
+  const firstName = user?.name.trim().split(/\s+/)[0] ?? "there";
+  const suggestions = ["Summarize the attached files", "Find contracts that expire this year", "Organize my Projects folder"];
+
+  const header = (
+      <header className={`flex h-12 shrink-0 items-center px-4 ${fluid ? "" : "border-b border-gray-200 bg-white"}`}>
         <div className="min-w-0">
           <h2 className="truncate text-[13px] font-semibold text-gray-950">Untitled</h2>
         </div>
@@ -253,10 +258,98 @@ function ChatPanel({
         >
           <i className="ti ti-message-plus text-sm" />
         </button>
-        <button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-gray-500 hover:bg-gray-100" title="Close chat">
-          <i className="ti ti-x text-sm" />
-        </button>
+        {fluid ? null : (
+          <button type="button" onClick={onClose} className="grid h-8 w-8 place-items-center rounded-lg text-gray-500 hover:bg-gray-100" title="Close chat">
+            <i className="ti ti-x text-sm" />
+          </button>
+        )}
       </header>
+  );
+
+  const composer = (
+      <form
+        onSubmit={sendMessage}
+        onDragOver={(event) => {
+          event.preventDefault();
+          setDragging(true);
+        }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={handleDrop}
+        className={centered ? "w-full max-w-3xl" : fluid ? "mx-auto w-full max-w-3xl shrink-0 p-3" : "shrink-0 border-t border-gray-200 bg-white p-3"}
+      >
+        <div className="rounded-2xl border border-gray-200 bg-white p-2 shadow-sm focus-within:border-gray-400 focus-within:ring-2 focus-within:ring-gray-200">
+          {chatAttachments.length > 0 ? (
+            <div className="mb-2 flex flex-wrap gap-1.5 px-1">
+              {chatAttachments.map((file) => (
+                <span key={file.id} className="inline-flex max-w-full items-center gap-1 rounded-lg bg-gray-100 px-2 py-1 text-[11px] text-gray-600">
+                  <i className="ti ti-paperclip text-xs" />
+                  <span className="max-w-36 truncate">{file.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => setChatAttachments((current) => current.filter((item) => item.id !== file.id))}
+                    className="grid h-4 w-4 place-items-center rounded hover:bg-gray-200"
+                    title="Remove attachment"
+                  >
+                    <i className="ti ti-x text-[10px]" />
+                  </button>
+                </span>
+              ))}
+            </div>
+          ) : null}
+          <textarea
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            className={`${centered ? "min-h-20" : "min-h-14"} w-full resize-none bg-transparent px-2 py-2 text-sm text-gray-900 outline-none placeholder:text-gray-400`}
+            placeholder="Ask about your documents…"
+          />
+          <div className="flex items-center gap-2 border-t border-gray-100 pt-2">
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(event) => {
+                void attachFiles([...(event.currentTarget.files ?? [])]);
+                event.currentTarget.value = "";
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="grid h-8 w-8 place-items-center rounded-lg text-gray-500 hover:bg-gray-100"
+              title="Upload document context"
+            >
+              <i className="ti ti-upload text-base" />
+            </button>
+            <span className="ml-auto" />
+            <button type="submit" className="grid h-8 w-8 place-items-center rounded-lg bg-gray-900 text-white hover:bg-gray-800">
+              <i className="ti ti-arrow-up text-base" />
+            </button>
+          </div>
+        </div>
+      </form>
+  );
+
+  if (centered) {
+    return (
+      <aside className="flex min-h-0 min-w-0 flex-1 flex-col bg-[#fbfaf8]">
+        {header}
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-7 px-6 pb-16">
+          <h1 className="text-center text-3xl font-medium text-gray-950">Hi {firstName}, what are you looking for?</h1>
+          {composer}
+          <div className="flex max-w-3xl flex-wrap justify-center gap-2.5">
+            {suggestions.map((suggestion) => (
+              <button key={suggestion} type="button" onClick={() => setText(suggestion)} className="h-9 rounded-full border border-gray-200 bg-white px-4 text-[13px] text-gray-700 hover:bg-gray-50">{suggestion}</button>
+            ))}
+          </div>
+        </div>
+      </aside>
+    );
+  }
+
+  return (
+    <aside className={fluid ? "flex min-h-0 min-w-0 flex-1 flex-col bg-[#fbfaf8]" : "flex shrink-0 flex-col border-l border-gray-200 bg-white"} style={fluid ? undefined : { width }}>
+      {header}
 
       <div
         className={`relative min-h-0 flex-1 overflow-y-auto px-5 py-5 ${dragging ? "bg-blue-50/40" : ""}`}
@@ -330,67 +423,7 @@ function ChatPanel({
         </div>
       </div>
 
-      <form
-        onSubmit={sendMessage}
-        onDragOver={(event) => {
-          event.preventDefault();
-          setDragging(true);
-        }}
-        onDragLeave={() => setDragging(false)}
-        onDrop={handleDrop}
-        className="shrink-0 border-t border-gray-200 bg-white p-3"
-      >
-        <div className="rounded-2xl border border-[#d7bda7] bg-white p-2 shadow-sm focus-within:border-[#c56a38] focus-within:ring-2 focus-within:ring-[#e7c3aa]">
-          {chatAttachments.length > 0 ? (
-            <div className="mb-2 flex flex-wrap gap-1.5 px-1">
-              {chatAttachments.map((file) => (
-                <span key={file.id} className="inline-flex max-w-full items-center gap-1 rounded-lg bg-gray-100 px-2 py-1 text-[11px] text-gray-600">
-                  <i className="ti ti-paperclip text-xs" />
-                  <span className="max-w-36 truncate">{file.name}</span>
-                  <button
-                    type="button"
-                    onClick={() => setChatAttachments((current) => current.filter((item) => item.id !== file.id))}
-                    className="grid h-4 w-4 place-items-center rounded hover:bg-gray-200"
-                    title="Remove attachment"
-                  >
-                    <i className="ti ti-x text-[10px]" />
-                  </button>
-                </span>
-              ))}
-            </div>
-          ) : null}
-          <textarea
-            value={text}
-            onChange={(event) => setText(event.target.value)}
-            className="min-h-14 w-full resize-none bg-transparent px-2 py-2 text-sm text-gray-900 outline-none placeholder:text-gray-400"
-            placeholder="Ask DocVault AI to help..."
-          />
-          <div className="flex items-center gap-2 border-t border-gray-100 pt-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(event) => {
-                void attachFiles([...(event.currentTarget.files ?? [])]);
-                event.currentTarget.value = "";
-              }}
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="grid h-8 w-8 place-items-center rounded-lg text-gray-500 hover:bg-gray-100"
-              title="Upload document context"
-            >
-              <i className="ti ti-upload text-base" />
-            </button>
-            <span className="ml-auto" />
-            <button type="submit" className="grid h-8 w-8 place-items-center rounded-lg bg-[#c56a38] text-white hover:bg-[#ad5930]">
-              <i className="ti ti-arrow-up text-base" />
-            </button>
-          </div>
-        </div>
-      </form>
+      {composer}
     </aside>
   );
 }

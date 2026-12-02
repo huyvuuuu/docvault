@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch, apiUrl } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import Logo from "../components/common/Logo";
 
 function LoginPage() {
   const navigate = useNavigate();
@@ -15,14 +16,7 @@ function LoginPage() {
   }, [navigate, user]);
 
   const continueWithGoogle = () => {
-    const authUrl = apiUrl(`/api/auth/google${window.docvault ? "?client=desktop" : ""}`);
-    if (window.docvault) {
-      void window.docvault.openExternalAuth(authUrl).then((opened) => {
-        if (!opened) window.location.assign(authUrl);
-      });
-      return;
-    }
-    window.location.assign(authUrl);
+    window.location.assign(apiUrl("/api/auth/google"));
   };
 
   const continueWithEmail = (event: FormEvent<HTMLFormElement>) => {
@@ -37,6 +31,7 @@ function LoginPage() {
   return (
     <main className="grid min-h-screen place-items-center bg-gray-50 p-6">
       <section className="w-full max-w-100 rounded-2xl border border-gray-200 bg-white p-8">
+        <div className="mb-5 flex justify-center"><Logo size={52} /></div>
         <h1 className="mb-6 text-center font-serif text-2xl text-gray-950">Sign In</h1>
         <button
           type="button"

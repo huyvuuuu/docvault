@@ -63,9 +63,9 @@ export async function uploadAttachments(request: Request, response: Response): P
   }
 }
 
-export function sessions(request: Request, response: Response): void {
+export async function sessions(request: Request, response: Response): Promise<void> {
   try {
-    response.json(listAgentSessions(getAuthenticatedUser(request)));
+    response.json(await listAgentSessions(getAuthenticatedUser(request)));
   } catch (error) {
     if (error instanceof AuthError) {
       response.status(error.statusCode).json({ message: error.message });
@@ -79,9 +79,9 @@ export function sessions(request: Request, response: Response): void {
   }
 }
 
-export function messages(request: Request, response: Response): void {
+export async function messages(request: Request, response: Response): Promise<void> {
   try {
-    response.json(listAgentMessages(getAuthenticatedUser(request), String(request.params.sessionId)));
+    response.json(await listAgentMessages(getAuthenticatedUser(request), String(request.params.sessionId)));
   } catch (error) {
     if (error instanceof AuthError) {
       response.status(error.statusCode).json({ message: error.message });

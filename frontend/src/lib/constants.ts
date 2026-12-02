@@ -1,7 +1,5 @@
 import type { FileType, Visibility } from "../types/file";
 
-export const USER_ID = "DVT-8492";
-
 export const fileTypeStyles: Record<FileType, { icon: string; color: string; label: string }> = {
   pdf: { icon: "ti-file-type-pdf", color: "text-red-700", label: "PDF" },
   docx: { icon: "ti-file-type-doc", color: "text-blue-700", label: "Word" },
@@ -18,15 +16,3 @@ export const visibilityIcon: Record<Visibility, string> = {
   public: "ti-world",
   private: "ti-lock",
 };
-
-export const categoryDots = {
-  PDF: "#E24B4A",
-  Word: "#378ADD",
-  Excel: "#639922",
-  Images: "#D4537E",
-  Slides: "#D85A30",
-  Other: "#888780",
-};
-
-export const topbarPanels = ["share", "send", "inbox", "trash"] as const;
-export type TopbarPanel = (typeof topbarPanels)[number];

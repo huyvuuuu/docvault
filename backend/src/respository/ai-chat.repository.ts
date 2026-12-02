@@ -28,7 +28,7 @@ const createSessionStatement = db.prepare(`
 `);
 const touchSessionStatement = db.prepare(`
   UPDATE ai_chat_sessions
-  SET updated_at = CURRENT_TIMESTAMP
+  SET updated_at = now()
   WHERE id = ?
 `);
 const getSessionStatement = db.prepare(`
@@ -40,14 +40,14 @@ const listSessionsStatement = db.prepare(`
   SELECT *
   FROM ai_chat_sessions
   WHERE user_id = ?
-  ORDER BY datetime(updated_at) DESC, rowid DESC
+  ORDER BY updated_at DESC, seq DESC
   LIMIT 30
 `);
 const listMessagesStatement = db.prepare(`
   SELECT *
   FROM ai_chat_messages
   WHERE session_id = ?
-  ORDER BY datetime(created_at), rowid
+  ORDER BY created_at, seq
 `);
 const getMessageStatement = db.prepare(`
   SELECT *
@@ -58,7 +58,7 @@ const listRecentMessagesStatement = db.prepare(`
   SELECT *
   FROM ai_chat_messages
   WHERE session_id = ?
-  ORDER BY datetime(created_at) DESC, rowid DESC
+  ORDER BY created_at DESC, seq DESC
   LIMIT ?
 `);
 const insertMessageStatement = db.prepare(`
@@ -66,37 +66,31 @@ const insertMessageStatement = db.prepare(`
   VALUES (?, ?, ?, ?, ?, ?)
 `);
 
-export function createAiChatSession(userId: string, workspaceId: string, title: string): AiChatSessionRecord {
+export async function createAiChatSession(userId: string, workspaceId: string, title: string): Promise<AiChatSessionRecord> {
   const id = randomUUID();
-  createSessionStatement.run(id, userId, workspaceId, title);
-  return getSessionStatement.get(id, userId) as AiChatSessionRecord;
+  await createSessionStatement.run(id, userId, workspaceId, title);
+  return (await getSessionStatement.get<AiChatSessionRecord>(id, userId))!;
 }
 
-export function getAiChatSession(userId: string, sessionId: string): AiChatSessionRecord | undefined {
-  return getSessionStatement.get(sessionId, userId) as AiChatSessionRecord | undefined;
+export const getAiChatSession = (userId: string, sessionId: string) => getSessionStatement.get<AiChatSessionRecord>(sessionId, userId);
+
+export const listAiChatSessions = (userId: string) => listSessionsStatement.all<AiChatSessionRecord>(userId);
+
+export const listAiChatMessages = (sessionId: string) => listMessagesStatement.all<AiChatMessageRecord>(sessionId);
+
+export async function listRecentAiChatMessages(sessionId: string, limit: number): Promise<AiChatMessageRecord[]> {
+  return (await listRecentMessagesStatement.all<AiChatMessageRecord>(sessionId, limit)).reverse();
 }
 
-export function listAiChatSessions(userId: string): AiChatSessionRecord[] {
-  return listSessionsStatement.all(userId) as AiChatSessionRecord[];
-}
-
-export function listAiChatMessages(sessionId: string): AiChatMessageRecord[] {
-  return listMessagesStatement.all(sessionId) as AiChatMessageRecord[];
-}
-
-export function listRecentAiChatMessages(sessionId: string, limit: number): AiChatMessageRecord[] {
-  return (listRecentMessagesStatement.all(sessionId, limit) as AiChatMessageRecord[]).reverse();
-}
-
-export function appendAiChatMessage(input: {
+export async function appendAiChatMessage(input: {
   sessionId: string;
   role: AiChatRole;
   content: string;
   sources?: unknown;
   approval?: unknown;
-}): AiChatMessageRecord {
+}): Promise<AiChatMessageRecord> {
   const id = randomUUID();
-  insertMessageStatement.run(
+  await insertMessageStatement.run(
     id,
     input.sessionId,
     input.role,
@@ -104,6 +98,6 @@ export function appendAiChatMessage(input: {
     input.sources ? JSON.stringify(input.sources) : null,
     input.approval ? JSON.stringify(input.approval) : null,
   );
-  touchSessionStatement.run(input.sessionId);
-  return getMessageStatement.get(id) as AiChatMessageRecord;
+  await touchSessionStatement.run(input.sessionId);
+  return (await getMessageStatement.get<AiChatMessageRecord>(id))!;
 }

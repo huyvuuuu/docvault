@@ -16,32 +16,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!response.ok) throw new Error("Session expired.");
     setUser((await response.json()) as User);
   };
-  const applyToken = async (nextToken: string) => {
-    localStorage.setItem(tokenKey, nextToken);
-    setToken(nextToken);
-    setLoading(true);
-    await loadUser(nextToken).finally(() => setLoading(false));
-  };
   useEffect(() => { if (!token) { setLoading(false); return; } void loadUser(token).catch(() => { localStorage.removeItem(tokenKey); setToken(null); }).finally(() => setLoading(false)); }, [token]);
-  useEffect(() => {
-    const removeListener = window.docvault?.onAuthToken((nextToken) => { void applyToken(nextToken); });
-    const handleAuthToken = (event: Event) => {
-      const nextToken = (event as CustomEvent<string>).detail;
-      if (nextToken) void applyToken(nextToken);
-    };
-    window.addEventListener("docvault-auth-token", handleAuthToken);
-    void window.docvault?.takeAuthToken().then((nextToken) => { if (nextToken) void applyToken(nextToken); });
-    return () => {
-      removeListener?.();
-      window.removeEventListener("docvault-auth-token", handleAuthToken);
-    };
-  }, []);
-  useEffect(() => {
-    if (!window.docvault) return undefined;
-    if (!user || !token) {
-      void window.docvault.stopSync();
-    }
-  }, [token, user]);
   const value = useMemo<AuthContextValue>(() => ({
     user, token, loading,
     completeLogin: async (nextToken, suppliedUser) => {
@@ -55,7 +30,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setLoading(false);
       }
     },
-    logout: () => { localStorage.removeItem(tokenKey); void window.docvault?.logout(); setToken(null); setUser(null); setLoading(false); },
+    logout: () => { localStorage.removeItem(tokenKey); setToken(null); setUser(null); setLoading(false); },
   }), [user, token, loading]);
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

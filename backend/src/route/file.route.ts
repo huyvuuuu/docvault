@@ -1,10 +1,12 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Router } from "express";
 import multer from "multer";
-import { deleteFile, downloadFile, getFileContent, getFileMetadata, getFilePreview, getTree, updateFile, uploadFiles } from "../controller/file.controller";
+import { deleteFile, downloadFile, getFileContent, getFileMetadata, getFilePreview, getTree, searchContent, updateFile, uploadFiles } from "../controller/file.controller";
 
-const uploadDirectory = path.resolve("data/uploads");
+// Uploads wait here only until they are copied into storage.
+const uploadDirectory = path.join(os.tmpdir(), "docvault-uploads");
 fs.mkdirSync(uploadDirectory, { recursive: true });
 
 const upload = multer({
@@ -15,6 +17,7 @@ const upload = multer({
 const fileRouter = Router();
 
 fileRouter.get("/:workspaceId/tree", getTree);
+fileRouter.get("/:workspaceId/search", searchContent);
 fileRouter.post("/:workspaceId/uploads", upload.array("files"), uploadFiles);
 fileRouter.patch("/files/:fileId", updateFile);
 fileRouter.delete("/files/:fileId", deleteFile);

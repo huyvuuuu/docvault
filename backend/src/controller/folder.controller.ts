@@ -4,14 +4,14 @@ import { getAuthenticatedUser } from "../middlewares/auth.middleware";
 import { requireWorkspaceOwner } from "../service/permission.service";
 import { findFolderById } from "../respository/folder.repository";
 
-export function createFolder(request: Request, response: Response): void {
+export async function createFolder(request: Request, response: Response): Promise<void> {
   try {
     const userId = getAuthenticatedUser(request).id;
     const workspaceId = Array.isArray(request.params.workspaceId)
       ? request.params.workspaceId[0]
       : request.params.workspaceId;
-    requireWorkspaceOwner(userId, workspaceId);
-    const folder = createWorkspaceFolder({
+    await requireWorkspaceOwner(userId, workspaceId);
+    const folder = await createWorkspaceFolder({
       workspaceId,
       name: request.body.name,
       parentFolderId: request.body.parentFolderId,
@@ -38,14 +38,14 @@ export function createFolder(request: Request, response: Response): void {
   }
 }
 
-export function ensureFolderPath(request: Request, response: Response): void {
+export async function ensureFolderPath(request: Request, response: Response): Promise<void> {
   try {
     const userId = getAuthenticatedUser(request).id;
     const workspaceId = Array.isArray(request.params.workspaceId)
       ? request.params.workspaceId[0]
       : request.params.workspaceId;
-    requireWorkspaceOwner(userId, workspaceId);
-    const folder = ensureWorkspaceFolderPath({
+    await requireWorkspaceOwner(userId, workspaceId);
+    const folder = await ensureWorkspaceFolderPath({
       workspaceId,
       relativePath: request.body.relativePath,
       parentFolderId: request.body.parentFolderId,
@@ -77,11 +77,11 @@ export function ensureFolderPath(request: Request, response: Response): void {
   }
 }
 
-export function renameFolder(request: Request, response: Response): void {
+export async function renameFolder(request: Request, response: Response): Promise<void> {
   try {
     const folderId = Array.isArray(request.params.folderId) ? request.params.folderId[0] : request.params.folderId;
-    const existing = findFolderById(folderId); if (existing) requireWorkspaceOwner(getAuthenticatedUser(request).id, existing.workspace_id);
-    const folder = updateWorkspaceFolder(folderId, request.body);
+    const existing = await findFolderById(folderId); if (existing) await requireWorkspaceOwner(getAuthenticatedUser(request).id, existing.workspace_id);
+    const folder = await updateWorkspaceFolder(folderId, request.body);
     response.json({
       id: folder.id,
       name: folder.name,
@@ -97,11 +97,11 @@ export function renameFolder(request: Request, response: Response): void {
   }
 }
 
-export function deleteFolder(request: Request, response: Response): void {
+export async function deleteFolder(request: Request, response: Response): Promise<void> {
   try {
     const folderId = Array.isArray(request.params.folderId) ? request.params.folderId[0] : request.params.folderId;
-    const existing = findFolderById(folderId); if (existing) requireWorkspaceOwner(getAuthenticatedUser(request).id, existing.workspace_id);
-    deleteWorkspaceFolder(folderId, getAuthenticatedUser(request).id);
+    const existing = await findFolderById(folderId); if (existing) await requireWorkspaceOwner(getAuthenticatedUser(request).id, existing.workspace_id);
+    await deleteWorkspaceFolder(folderId, getAuthenticatedUser(request).id);
     response.status(204).end();
   } catch (error) {
     if (error instanceof FolderError) {

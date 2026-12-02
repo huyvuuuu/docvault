@@ -17,4 +17,5 @@ export const env = {
   emailFrom: required("EMAIL_FROM"),
   appUrl: required("APP_URL"),
   jwtSecret: required("JWT_SECRET"),
+  databaseUrl: required("DATABASE_URL"),
 };

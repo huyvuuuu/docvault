@@ -1,0 +1,350 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { describeBrowser, getDevice, saveDeviceName, type Device } from "../lib/device";
+import { emptySyncState, runSync, type SyncState } from "../lib/localSync";
+import { deleteSyncLink, fetchSyncLinks, registerSyncLink, renameSyncDevice, type SyncLink } from "../lib/syncApi";
+import { kvDelete, kvGet, kvSet } from "../lib/syncStore";
+
+export type LinkStatus = "idle" | "syncing" | "error" | "needs-permission";
+export type LocalLink = { id: string; name: string; status: LinkStatus; folderId?: string; /** What is being moved right now, such as "Uploading 24 files…". */ progress?: string; /** Why the last attempt failed. */ error?: string };
+
+type StoredLink = { id: string; name: string; handle: FileSystemDirectoryHandle; folderId?: string; registered?: boolean };
+
+type Options = {
+  userCode?: string;
+  workspaceId?: string;
+  token: string | null;
+  onServerChanged: () => void;
+  notify: (message: string, danger?: boolean) => void;
+};
+
+const pollIntervalMs = 15_000;
+const heartbeatMs = 60_000;
+const supported = typeof window !== "undefined" && typeof window.showDirectoryPicker === "function";
+
+export function useLocalSync({ userCode, workspaceId, token, onServerChanged, notify }: Options) {
+  const [links, setLinks] = useState<LocalLink[]>([]);
+  const [folderIdsByLink, setFolderIdsByLink] = useState<Record<string, string[]>>({});
+  const [remoteLinks, setRemoteLinks] = useState<SyncLink[]>([]);
+  const [device, setDevice] = useState<Device>(() => getDevice());
+  const [nameRequest, setNameRequest] = useState<{ folderName: string } | null>(null);
+  const stored = useRef<StoredLink[]>([]);
+  const running = useRef(new Set<string>());
+  const lastHeartbeat = useRef(new Map<string, number>());
+  const lastTreeRefresh = useRef(0);
+  const rerun = useRef(new Set<string>());
+  const runAgain = useRef<(id: string) => Promise<void>>(async () => undefined);
+  const pendingHandle = useRef<FileSystemDirectoryHandle | null>(null);
+  const deviceRef = useRef(device);
+  const linksRef = useRef<LocalLink[]>([]);
+  const latest = useRef({ token, workspaceId, userCode, onServerChanged, notify });
+  useEffect(() => {
+    latest.current = { token, workspaceId, userCode, onServerChanged, notify };
+    linksRef.current = links;
+    deviceRef.current = device;
+  });
+
+  const linksKey = `links:${userCode ?? ""}`;
+  const stateKey = useCallback((id: string) => `state:${userCode ?? ""}:${id}`, [userCode]);
+
+  const setStatus = useCallback((id: string, status: LinkStatus) => {
+    setLinks((current) => current.map((link) => (link.id === id && link.status !== status ? { ...link, status } : link)));
+  }, []);
+
+  const persist = useCallback(async () => { await kvSet(linksKey, stored.current); }, [linksKey]);
+
+  // Forget a link on this computer only (the server row is handled by the caller).
+  const removeLocal = useCallback(async (id: string) => {
+    stored.current = stored.current.filter((item) => item.id !== id);
+    lastHeartbeat.current.delete(id);
+    setLinks((current) => current.filter((link) => link.id !== id));
+    setFolderIdsByLink((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+    await persist().catch(() => undefined);
+    await kvDelete(stateKey(id)).catch(() => undefined);
+  }, [persist, stateKey]);
+
+  // Reads the list of computers from the server. A link removed from another computer is dropped here too.
+  const refreshRemote = useCallback(async () => {
+    const currentToken = latest.current.token;
+    if (!currentToken) return;
+    let list: SyncLink[];
+    try {
+      list = await fetchSyncLinks(currentToken);
+    } catch {
+      return;
+    }
+    setRemoteLinks(list);
+    for (const link of [...stored.current]) {
+      if (!link.registered || !link.folderId) continue;
+      const stillLinked = list.some((remote) => remote.deviceId === deviceRef.current.id && remote.folderId === link.folderId);
+      if (!stillLinked) {
+        await removeLocal(link.id);
+        latest.current.notify(`"${link.name}" is no longer synced on this computer. It was removed from DocVault.`, true);
+      }
+    }
+  }, [removeLocal]);
+
+  const syncLink = useCallback(async (id: string) => {
+    const link = stored.current.find((item) => item.id === id);
+    const { token: currentToken, workspaceId: currentWorkspaceId, userCode: currentUserCode } = latest.current;
+    if (!link || !currentToken || !currentWorkspaceId || !currentUserCode) return;
+    // A change that arrives while this folder is syncing is not lost: it runs again as soon as this run ends.
+    if (running.current.has(id)) { rerun.current.add(id); return; }
+    running.current.add(id);
+    const wasError = linksRef.current.find((item) => item.id === id)?.status === "error";
+    if (!wasError) setStatus(id, "syncing");
+    try {
+      const previous = (await kvGet<SyncState>(stateKey(id))) ?? emptySyncState;
+      const firstTime = !link.folderId;
+      const result = await runSync({
+        root: link.handle,
+        linkName: link.name,
+        folderId: link.folderId,
+        workspaceId: currentWorkspaceId,
+        token: currentToken,
+        previous,
+        // The folder shows up in the tree as soon as it exists, not when a long upload has finished.
+        onLinked: (linkedFolderId) => {
+          if (!firstTime) return;
+          // Remember the new folder right away, so a retry after a failure uses it instead of creating another.
+          link.folderId = linkedFolderId;
+          void persist();
+          setLinks((current) => current.map((item) => (item.id === id ? { ...item, folderId: linkedFolderId } : item)));
+          latest.current.onServerChanged();
+        },
+        onProgress: (progress) => {
+          if (progress.phase === "uploading" && Date.now() - lastTreeRefresh.current > 1500) {
+            lastTreeRefresh.current = Date.now();
+            latest.current.onServerChanged();
+          }
+          const text = progress.phase === "uploading" ? `Uploading ${progress.done} file${progress.done === 1 ? "" : "s"}…` : `Downloading ${progress.done} file${progress.done === 1 ? "" : "s"}…`;
+          setLinks((current) => current.map((item) => (item.id === id ? { ...item, progress: text } : item)));
+        },
+      });
+      await kvSet(stateKey(id), result.state);
+      if (link.folderId !== result.folderId) {
+        link.folderId = result.folderId;
+        await persist();
+      }
+      setFolderIdsByLink((current) => ({ ...current, [id]: result.syncedFolderIds }));
+      setLinks((current) => current.map((item) => (item.id === id ? { ...item, folderId: result.folderId, status: "idle", progress: undefined, error: undefined } : item)));
+      if (result.skipped) latest.current.notify(`${result.skipped} file${result.skipped === 1 ? " is" : "s are"} over 100 MB and ${result.skipped === 1 ? "was" : "were"} left out.`, true);
+
+      const changed = Boolean(result.downloaded || result.uploaded || result.removed || result.created);
+      const parts = [
+        result.downloaded ? `${result.downloaded} downloaded` : "",
+        result.uploaded ? `${result.uploaded} uploaded` : "",
+        result.removed ? `${result.removed} removed` : "",
+      ].filter(Boolean);
+      if (parts.length) latest.current.notify(`${link.name}: ${parts.join(", ")}.`);
+      if (result.uploaded || result.created) latest.current.onServerChanged();
+
+      // Tell the server which computer this folder is synced on. Skipped between heartbeats when nothing changed.
+      const due = Date.now() - (lastHeartbeat.current.get(id) ?? 0) > heartbeatMs;
+      if (changed || due || !link.registered) {
+        try {
+          const dev = deviceRef.current;
+          await registerSyncLink(currentToken, {
+            deviceId: dev.id,
+            deviceName: dev.name,
+            browser: describeBrowser(),
+            folderId: result.folderId,
+            localFolderName: link.name,
+            fileCount: Object.keys(result.state.files).length,
+            folderCount: Object.keys(result.state.folders).length,
+          });
+          lastHeartbeat.current.set(id, Date.now());
+          if (!link.registered) {
+            link.registered = true;
+            await persist();
+          }
+          await refreshRemote();
+        } catch {
+          // The folder still syncs; the computer list updates on the next successful call.
+        }
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Local sync failed.";
+      latest.current.onServerChanged();
+      setLinks((current) => current.map((item) => (item.id === id ? { ...item, status: "error", progress: undefined, error: message } : item)));
+      if (!wasError) latest.current.notify(message, true);
+    } finally {
+      running.current.delete(id);
+      if (rerun.current.delete(id)) window.setTimeout(() => void runAgain.current(id), 0);
+    }
+  }, [persist, refreshRemote, setStatus, stateKey]);
+
+  useEffect(() => { runAgain.current = syncLink; }, [syncLink]);
+
+  const syncNow = useCallback(async () => {
+    for (const link of stored.current) {
+      if ((await link.handle.queryPermission?.({ mode: "readwrite" })) === "granted") await syncLink(link.id);
+    }
+  }, [syncLink]);
+
+  // Restore the folders linked in earlier visits.
+  useEffect(() => {
+    if (!supported || !userCode) return undefined;
+    let cancelled = false;
+    void (async () => {
+      const saved = (await kvGet<StoredLink[]>(linksKey).catch(() => undefined)) ?? [];
+      if (cancelled || !saved.length) return;
+      stored.current = saved;
+      const views: LocalLink[] = [];
+      for (const link of saved) {
+        const permission = await link.handle.queryPermission?.({ mode: "readwrite" });
+        views.push({ id: link.id, name: link.name, folderId: link.folderId, status: permission === "granted" ? "idle" : "needs-permission" });
+      }
+      if (cancelled) return;
+      setLinks(views);
+      for (const view of views) if (view.status === "idle") void syncLink(view.id);
+    })();
+    return () => { cancelled = true; };
+  }, [linksKey, userCode, syncLink]);
+
+  // Load the computer list once a session exists (also covers a folder that needs permission and cannot sync yet).
+  useEffect(() => {
+    if (token) void refreshRemote();
+  }, [token, refreshRemote]);
+
+  // Poll while a folder is linked and the tab is visible.
+  const active = links.some((link) => link.status !== "needs-permission");
+  useEffect(() => {
+    if (!active) return undefined;
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void syncNow(); }, pollIntervalMs);
+    return () => window.clearInterval(timer);
+  }, [active, syncNow]);
+
+  const addLink = useCallback(async (handle: FileSystemDirectoryHandle) => {
+    const link: StoredLink = { id: crypto.randomUUID(), name: handle.name, handle };
+    stored.current = [...stored.current, link];
+    await persist();
+    setLinks((current) => [...current, { id: link.id, name: link.name, status: "idle" }]);
+    void syncLink(link.id);
+  }, [persist, syncLink]);
+
+  const connect = useCallback(async () => {
+    if (!window.showDirectoryPicker) return;
+    try {
+      const handle = await window.showDirectoryPicker({ id: "docvault-sync", mode: "readwrite" });
+      for (const existing of [...stored.current]) {
+        const same = existing.name.toLowerCase() === handle.name.toLowerCase() || (await existing.handle.isSameEntry(handle));
+        if (!same) continue;
+        // A link that already failed (for example its folder was deleted in DocVault) is replaced by the new choice.
+        if (linksRef.current.find((item) => item.id === existing.id)?.status !== "error") {
+          notify(`"${existing.name}" is already synced on this computer.`, true);
+          return;
+        }
+        await removeLocal(existing.id);
+      }
+      if (!deviceRef.current.named) {
+        // First link on this computer: ask for a name before anything is registered.
+        pendingHandle.current = handle;
+        setNameRequest({ folderName: handle.name });
+        return;
+      }
+      await addLink(handle);
+    } catch (error) {
+      if (!(error instanceof DOMException && error.name === "AbortError")) notify("Unable to open that folder.", true);
+    }
+  }, [addLink, notify, removeLocal]);
+
+  const confirmDeviceName = useCallback(async (name: string) => {
+    const next = saveDeviceName(name);
+    deviceRef.current = next;
+    setDevice(next);
+    const handle = pendingHandle.current;
+    pendingHandle.current = null;
+    setNameRequest(null);
+    if (handle) await addLink(handle).catch((error: unknown) => latest.current.notify(error instanceof Error ? error.message : "Unable to start syncing this folder.", true));
+  }, [addLink]);
+
+  const cancelNaming = useCallback(() => {
+    pendingHandle.current = null;
+    setNameRequest(null);
+  }, []);
+
+  const renameDevice = useCallback(async (name: string) => {
+    const next = saveDeviceName(name);
+    deviceRef.current = next;
+    setDevice(next);
+    const currentToken = latest.current.token;
+    if (currentToken) {
+      await renameSyncDevice(currentToken, next.id, next.name).catch(() => undefined);
+      await refreshRemote();
+    }
+  }, [refreshRemote]);
+
+  const reconnect = useCallback(async (id: string) => {
+    const link = stored.current.find((item) => item.id === id);
+    if (!link) return;
+    if ((await link.handle.requestPermission?.({ mode: "readwrite" })) === "granted") {
+      setStatus(id, "idle");
+      void syncLink(id);
+    }
+  }, [setStatus, syncLink]);
+
+  const reconnectAll = useCallback(async () => {
+    for (const link of linksRef.current) if (link.status === "needs-permission") await reconnect(link.id);
+  }, [reconnect]);
+
+  // Stop syncing on THIS computer: the server row goes too, the files stay where they are.
+  const disconnect = useCallback(async (id: string) => {
+    const link = stored.current.find((item) => item.id === id);
+    const currentToken = latest.current.token;
+    if (link?.folderId && currentToken) {
+      const mine = remoteLinks.find((remote) => remote.deviceId === deviceRef.current.id && remote.folderId === link.folderId);
+      if (mine) await deleteSyncLink(currentToken, mine.id).catch(() => undefined);
+    }
+    await removeLocal(id);
+    await refreshRemote();
+  }, [refreshRemote, remoteLinks, removeLocal]);
+
+  // Remove a row for another computer. That computer notices on its next sync and stops by itself.
+  const removeRemote = useCallback(async (linkId: string) => {
+    const currentToken = latest.current.token;
+    if (!currentToken) return;
+    const target = remoteLinks.find((remote) => remote.id === linkId);
+    if (target && target.deviceId === deviceRef.current.id) {
+      const local = stored.current.find((item) => item.folderId === target.folderId);
+      if (local) {
+        await disconnect(local.id);
+        return;
+      }
+    }
+    await deleteSyncLink(currentToken, linkId);
+    await refreshRemote();
+  }, [disconnect, refreshRemote, remoteLinks]);
+
+  const syncedFolderIds = useMemo<ReadonlySet<string>>(() => new Set(Object.values(folderIdsByLink).flat()), [folderIdsByLink]);
+  const folderDevices = useMemo(() => {
+    const byFolder: Record<string, SyncLink[]> = {};
+    for (const link of remoteLinks) (byFolder[link.folderId] ??= []).push(link);
+    return byFolder;
+  }, [remoteLinks]);
+  const needsPermissionCount = links.filter((link) => link.status === "needs-permission").length;
+
+  return {
+    supported,
+    device,
+    links,
+    remoteLinks,
+    folderDevices,
+    syncedFolderIds,
+    needsPermissionCount,
+    nameRequest,
+    connect,
+    confirmDeviceName,
+    cancelNaming,
+    renameDevice,
+    reconnect,
+    reconnectAll,
+    syncNow,
+    syncLink,
+    disconnect,
+    removeRemote,
+  };
+}

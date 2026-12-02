@@ -149,7 +149,6 @@ export function useFileTree(workspaceId: string, token: string | null) {
     }
 
     await refreshTree();
-    void window.docvault?.pullSync().catch(() => undefined);
     return payload;
   };
 
@@ -170,7 +169,6 @@ export function useFileTree(workspaceId: string, token: string | null) {
       ...current,
       folders: updateFolderTree(current.folders, folderId, (folder) => ({ ...folder, name: payload.name! })),
     }));
-    void window.docvault?.pullSync().catch(() => undefined);
   };
 
   const renameFile = async (fileId: string, name: string) => {
@@ -267,7 +265,6 @@ export function useFileTree(workspaceId: string, token: string | null) {
       throw new Error("Upload completed without a file tree response.");
     }
     setData(payload);
-    void window.docvault?.pullSync().catch(() => undefined);
     const uploadedFiles = getAllTreeFiles(payload).filter((file) => !existingFileIds.has(file.id));
     const uploadedName = files[files.length - 1]?.name;
     const uploadedFile =
@@ -299,7 +296,6 @@ export function useFileTree(workspaceId: string, token: string | null) {
     setPinnedFileIds((current) => new Set([...current].filter((id) => !uniqueIds.includes(id))));
     setPinnedFolderIds((current) => new Set([...current].filter((id) => !uniqueIds.includes(id))));
     await refreshTree();
-    void window.docvault?.pullSync().catch(() => undefined);
   };
 
   const downloadFiles = async (fileIds: string[]) => {

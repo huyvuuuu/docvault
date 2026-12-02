@@ -46,3 +46,7 @@ frontend/release-final/
 frontend/release-fixed2/
 frontend/release-fresh/
 frontend/release-noasar/
+backend/data/files/
+backend/data/ai-attachments/
+
+backend/data/

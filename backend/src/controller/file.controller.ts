@@ -1,9 +1,11 @@
-import fs from "node:fs";
-import path from "node:path";
+import { pipeline } from "node:stream/promises";
 import type { Request, Response } from "express";
 import { deleteWorkspaceFile, FileError, getDownloadableFile, getWorkspaceTree, updateWorkspaceFile, uploadWorkspaceFiles } from "../service/file.service";
-import { getPreviewPath, PreviewError } from "../service/preview.service";
+import { getPreview, PreviewError } from "../service/preview.service";
+import { storage, StorageNotFoundError, type StoredObject } from "../service/storage.service";
+import { searchWorkspaceContent } from "../service/search.service";
 import { getAuthenticatedUser } from "../middlewares/auth.middleware";
+import { AuthError } from "../service/auth.service";
 import { PermissionError, requireFileView, requireWorkspaceOwner, requireWorkspaceView } from "../service/permission.service";
 
 function getWorkspaceId(request: Request): string {
@@ -16,9 +18,9 @@ function getRelativePaths(value: unknown): string[] {
   return typeof value === "string" ? [value] : [];
 }
 
-export function getTree(request: Request, response: Response): void {
+export async function getTree(request: Request, response: Response): Promise<void> {
   try {
-    const workspaceId = getWorkspaceId(request); const access = requireWorkspaceView(getAuthenticatedUser(request).id, workspaceId); response.json(getWorkspaceTree(workspaceId, access === "owner"));
+    const workspaceId = getWorkspaceId(request); const access = await requireWorkspaceView(getAuthenticatedUser(request).id, workspaceId); response.json(await getWorkspaceTree(workspaceId, access === "owner"));
   } catch (error) {
     sendFileError(error, response);
   }
@@ -27,7 +29,7 @@ export function getTree(request: Request, response: Response): void {
 export async function uploadFiles(request: Request, response: Response): Promise<void> {
   try {
     const userId = getAuthenticatedUser(request).id;
-    requireWorkspaceOwner(userId, getWorkspaceId(request));
+    await requireWorkspaceOwner(userId, getWorkspaceId(request));
     const uploads = Array.isArray(request.files) ? request.files : [];
     const parentFolderId = typeof request.body.parentFolderId === "string" && request.body.parentFolderId ? request.body.parentFolderId : null;
 
@@ -39,77 +41,91 @@ export async function uploadFiles(request: Request, response: Response): Promise
       relativePaths: getRelativePaths(request.body.relativePaths),
     });
 
-    response.status(201).json(getWorkspaceTree(getWorkspaceId(request)));
+    response.status(201).json(await getWorkspaceTree(getWorkspaceId(request)));
   } catch (error) {
     sendFileError(error, response);
   }
 }
 
-export function updateFile(request: Request, response: Response): void {
+export async function updateFile(request: Request, response: Response): Promise<void> {
   try {
     const fileId = Array.isArray(request.params.fileId) ? request.params.fileId[0] : request.params.fileId;
-    requireWorkspaceOwner(getAuthenticatedUser(request).id, getDownloadableFile(fileId).workspace_id);
-    const file = updateWorkspaceFile(fileId, request.body);
+    await requireWorkspaceOwner(getAuthenticatedUser(request).id, (await getDownloadableFile(fileId)).workspace_id);
+    const file = await updateWorkspaceFile(fileId, request.body);
     response.json({ id: file.id, name: file.name, visibility: file.visibility, folderId: file.folder_id, sortOrder: file.sort_order });
   } catch (error) {
     sendFileError(error, response);
   }
 }
 
-export function deleteFile(request: Request, response: Response): void {
+export async function deleteFile(request: Request, response: Response): Promise<void> {
   try {
     const fileId = Array.isArray(request.params.fileId) ? request.params.fileId[0] : request.params.fileId;
-    requireWorkspaceOwner(getAuthenticatedUser(request).id, getDownloadableFile(fileId).workspace_id);
-    deleteWorkspaceFile(fileId, getAuthenticatedUser(request).id);
+    await requireWorkspaceOwner(getAuthenticatedUser(request).id, (await getDownloadableFile(fileId)).workspace_id);
+    await deleteWorkspaceFile(fileId, getAuthenticatedUser(request).id);
     response.status(204).end();
   } catch (error) {
     sendFileError(error, response);
   }
 }
 
-export function downloadFile(request: Request, response: Response): void {
+async function sendObject(response: Response, object: StoredObject): Promise<void> {
+  if (object.size !== undefined) response.setHeader("Content-Length", String(object.size));
+  await pipeline(object.stream, response);
+}
+
+// A failure after the first bytes were sent can only cut the connection.
+function failStream(error: unknown, response: Response): void {
+  if (response.headersSent) { response.destroy(error instanceof Error ? error : undefined); return; }
+  if (error instanceof StorageNotFoundError) { response.status(404).json({ message: "File content is no longer available." }); return; }
+  sendFileError(error, response);
+}
+
+export async function downloadFile(request: Request, response: Response): Promise<void> {
   try {
     const fileId = Array.isArray(request.params.fileId) ? request.params.fileId[0] : request.params.fileId;
-    const file = getDownloadableFile(fileId);
-    const permission = requireFileView(getAuthenticatedUser(request).id, file.workspace_id, file.visibility);
+    const file = await getDownloadableFile(fileId);
+    const permission = await requireFileView(getAuthenticatedUser(request).id, file.workspace_id, file.visibility);
     if (permission === "view_only") throw new PermissionError(403, "Download permission is required.");
-    if (!fs.existsSync(file.storage_path)) {
-      throw new FileError(404, "File content is no longer available.");
-    }
-    response.download(path.resolve(file.storage_path), file.name);
+    const object = await storage.getStream(file.storage_path);
+    response.attachment(file.name);
+    if (file.mime_type) response.type(file.mime_type);
+    await sendObject(response, object);
   } catch (error) {
-    sendFileError(error, response);
+    failStream(error, response);
   }
 }
 
-export function getFileMetadata(request: Request, response: Response): void {
+export async function getFileMetadata(request: Request, response: Response): Promise<void> {
   try {
     const fileId = Array.isArray(request.params.fileId) ? request.params.fileId[0] : request.params.fileId;
-    const file = getDownloadableFile(fileId);
-    requireFileView(getAuthenticatedUser(request).id, file.workspace_id, file.visibility);
+    const file = await getDownloadableFile(fileId);
+    await requireFileView(getAuthenticatedUser(request).id, file.workspace_id, file.visibility);
     response.json(file);
   } catch (error) { sendFileError(error, response); }
 }
 
-export function getFileContent(request: Request, response: Response): void {
+export async function getFileContent(request: Request, response: Response): Promise<void> {
   try {
     const fileId = Array.isArray(request.params.fileId) ? request.params.fileId[0] : request.params.fileId;
-    const file = getDownloadableFile(fileId); requireFileView(getAuthenticatedUser(request).id, file.workspace_id, file.visibility);
-    if (!fs.existsSync(file.storage_path)) throw new FileError(404, "File content is no longer available.");
-    if (file.mime_type) response.type(file.mime_type);
-    response.sendFile(path.resolve(file.storage_path));
-  } catch (error) { sendFileError(error, response); }
+    const file = await getDownloadableFile(fileId); await requireFileView(getAuthenticatedUser(request).id, file.workspace_id, file.visibility);
+    const object = await storage.getStream(file.storage_path);
+    response.type(file.mime_type || file.name);
+    await sendObject(response, object);
+  } catch (error) { failStream(error, response); }
 }
 
-export function getFilePreview(request: Request, response: Response): void {
+export async function getFilePreview(request: Request, response: Response): Promise<void> {
   try {
     const fileId = Array.isArray(request.params.fileId) ? request.params.fileId[0] : request.params.fileId;
-    const file = getDownloadableFile(fileId); requireFileView(getAuthenticatedUser(request).id, file.workspace_id, file.visibility); const previewPath = getPreviewPath(file);
-    response.type("application/pdf");
-    response.sendFile(path.resolve(previewPath));
+    const file = await getDownloadableFile(fileId); await requireFileView(getAuthenticatedUser(request).id, file.workspace_id, file.visibility);
+    const preview = await getPreview(file);
+    if (preview.kind === "html") { response.type("text/html").send(preview.html); return; }
+    response.type(preview.contentType);
+    await sendObject(response, preview);
   } catch (error) {
     if (error instanceof PreviewError) { response.status(422).json({ message: error.message }); return; }
-    sendFileError(error, response);
+    failStream(error, response);
   }
 }
 
@@ -118,6 +134,16 @@ function sendFileError(error: unknown, response: Response): void {
     response.status(error.statusCode).json({ message: error.message });
     return;
   }
-  if (error instanceof PermissionError) { response.status(error.statusCode).json({ message: error.message }); return; }
+  if (error instanceof PermissionError || error instanceof AuthError) { response.status(error.statusCode).json({ message: error.message }); return; }
   response.status(500).json({ message: "Unable to process files." });
+}
+
+export async function searchContent(request: Request, response: Response): Promise<void> {
+  try {
+    const userId = getAuthenticatedUser(request).id;
+    const query = typeof request.query.q === "string" ? request.query.q : "";
+    response.json(await searchWorkspaceContent(userId, getWorkspaceId(request), query));
+  } catch (error) {
+    sendFileError(error, response);
+  }
 }

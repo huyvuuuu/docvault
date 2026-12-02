@@ -1,24 +1,40 @@
-import { BrowserRouter, HashRouter, Navigate, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useNavigate, useSearchParams } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { useAuth } from "./context/AuthContext";
 import { AuthProvider } from "./context/AuthContext";
 import LoginPage from "./pages/LoginPage";
 import VerifyPage from "./pages/VerifyPage";
 import WorkspacePage from "./pages/WorkspacePage";
+import AssistantView from "./pages/workspace/AssistantView";
+import FilesView from "./pages/workspace/FilesView";
+import InboxView from "./pages/workspace/InboxView";
+import SearchView from "./pages/workspace/SearchView";
+import SentView from "./pages/workspace/SentView";
+import SharedView from "./pages/workspace/SharedView";
+import TrashView from "./pages/workspace/TrashView";
 
 function App() {
-  const Router = window.location.protocol === "file:" ? HashRouter : BrowserRouter;
   return (
     <AuthProvider>
-      <Router>
+      <BrowserRouter>
         <Routes>
           <Route path="/" element={<LoginPage />} />
           <Route path="/verify" element={<VerifyPage />} />
           <Route path="/auth/callback" element={<GoogleCallback />} />
-          <Route path="/workspace" element={<ProtectedWorkspace />} />
+          <Route path="/workspace" element={<ProtectedWorkspace />}>
+            <Route index element={<FilesView />} />
+            <Route path="search" element={<SearchView />} />
+            <Route path="shared" element={<SharedView />} />
+            <Route path="shared/:workspaceId" element={<FilesView shared />} />
+            <Route path="inbox" element={<InboxView />} />
+            <Route path="sent" element={<SentView />} />
+            <Route path="trash" element={<TrashView />} />
+            <Route path="assistant" element={<AssistantView />} />
+            <Route path="*" element={<Navigate to="/workspace" replace />} />
+          </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-      </Router>
+      </BrowserRouter>
     </AuthProvider>
   );
 }

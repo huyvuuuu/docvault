@@ -70,13 +70,13 @@ function fileMatchesCountType(file: FileRecord, fileType: (typeof countableTypes
   return file.file_type === fileType;
 }
 
-function answerWorkspaceCount(user: AuthUser, workspaceId: string, message: string): AiChatResponse | null {
+async function answerWorkspaceCount(user: AuthUser, workspaceId: string, message: string): Promise<AiChatResponse | null> {
   const type = requestedCountType(message);
   if (!type) return null;
 
-  const access = requireWorkspaceView(user.id, workspaceId);
+  const access = await requireWorkspaceView(user.id, workspaceId);
   const includePrivate = access === "owner";
-  const files = findFilesByWorkspace(workspaceId)
+  const files = (await findFilesByWorkspace(workspaceId))
     .filter((file) => includePrivate || file.visibility === "public")
     .filter((file) => fileMatchesCountType(file, type.fileType));
 
@@ -102,11 +102,11 @@ async function getAttachedWorkspaceContexts(user: AuthUser, attachedFileIds: str
   const contexts: Array<{ id: string; name: string; text: string }> = [];
 
   for (const fileId of [...new Set(attachedFileIds)].filter(Boolean)) {
-    const file = findFileById(fileId);
+    const file = await findFileById(fileId);
     if (!file) continue;
-    requireFileView(user.id, file.workspace_id, file.visibility);
+    await requireFileView(user.id, file.workspace_id, file.visibility);
     await ensureFileContentIndexed(file);
-    const chunks = listDocumentChunksByFile(file.id, 8);
+    const chunks = await listDocumentChunksByFile(file.id, 8);
     contexts.push({
       id: file.id,
       name: file.name,
@@ -119,7 +119,7 @@ async function getAttachedWorkspaceContexts(user: AuthUser, attachedFileIds: str
   return contexts;
 }
 
-function toSessionSummary(session: ReturnType<typeof createAiChatSession>): AiChatSessionSummary {
+function toSessionSummary(session: Awaited<ReturnType<typeof createAiChatSession>>): AiChatSessionSummary {
   return {
     id: session.id,
     title: session.title,
@@ -128,15 +128,15 @@ function toSessionSummary(session: ReturnType<typeof createAiChatSession>): AiCh
   };
 }
 
-export function listAgentSessions(user: AuthUser): AiChatSessionSummary[] {
-  return listAiChatSessions(user.id).map(toSessionSummary);
+export async function listAgentSessions(user: AuthUser): Promise<AiChatSessionSummary[]> {
+  return (await listAiChatSessions(user.id)).map(toSessionSummary);
 }
 
-export function listAgentMessages(user: AuthUser, sessionId: string): AiChatMessageSummary[] {
-  const session = getAiChatSession(user.id, sessionId);
+export async function listAgentMessages(user: AuthUser, sessionId: string): Promise<AiChatMessageSummary[]> {
+  const session = await getAiChatSession(user.id, sessionId);
   if (!session) throw new AiServiceError(404, "Chat session not found.");
 
-  return listAiChatMessages(session.id).map((message) => ({
+  return (await listAiChatMessages(session.id)).map((message) => ({
     id: message.id,
     role: message.role,
     text: message.content,
@@ -149,29 +149,29 @@ export function listAgentMessages(user: AuthUser, sessionId: string): AiChatMess
 export async function chatWithAgent(user: AuthUser, input: AiChatRequest): Promise<AiChatResponse> {
   const activeWorkspaceId = input.activeWorkspaceId || user.workspaceId;
   const session = input.conversationId
-    ? getAiChatSession(user.id, input.conversationId)
-    : createAiChatSession(user.id, activeWorkspaceId, makeSessionTitle(input.message));
+    ? await getAiChatSession(user.id, input.conversationId)
+    : await createAiChatSession(user.id, activeWorkspaceId, makeSessionTitle(input.message));
 
   if (!session) throw new AiServiceError(404, "Chat session not found.");
 
-  const history = listRecentAiChatMessages(session.id, 12).map((message) => ({
+  const history = (await listRecentAiChatMessages(session.id, 12)).map((message) => ({
     role: message.role,
     text: message.content,
   }));
 
-  appendAiChatMessage({
+  await appendAiChatMessage({
     sessionId: session.id,
     role: "user",
     content: input.message,
   });
 
-  const directAnswer = answerWorkspaceCount(user, activeWorkspaceId, input.message);
+  const directAnswer = await answerWorkspaceCount(user, activeWorkspaceId, input.message);
   if (directAnswer) {
     const result = {
       ...directAnswer,
       conversationId: session.id,
     };
-    appendAiChatMessage({
+    await appendAiChatMessage({
       sessionId: session.id,
       role: "assistant",
       content: result.answer,
@@ -217,7 +217,7 @@ export async function chatWithAgent(user: AuthUser, input: AiChatRequest): Promi
   }
 
   if (payload.approval?.action) {
-    createAiApproval({
+    await createAiApproval({
       id: payload.approval.id,
       userId: user.id,
       sessionId: session.id,
@@ -243,7 +243,7 @@ export async function chatWithAgent(user: AuthUser, input: AiChatRequest): Promi
     approval,
   };
 
-  appendAiChatMessage({
+  await appendAiChatMessage({
     sessionId: session.id,
     role: "assistant",
     content: result.answer,
@@ -259,7 +259,7 @@ export async function decideAgentApproval(
   approvalId: string,
   decision: AiApprovalDecision,
 ): Promise<AiApprovalDecisionResponse> {
-  const approval = getPendingAiApproval(user.id, approvalId);
+  const approval = await getPendingAiApproval(user.id, approvalId);
   if (!approval) {
     return {
       answer: "I cannot find this approval request. It may have expired or already been handled.",
@@ -270,7 +270,7 @@ export async function decideAgentApproval(
 
   if (decision === "deny") {
     const answer = "Action cancelled. I did not change your data.";
-    markAiApprovalDenied(user.id, approvalId, answer);
+    await markAiApprovalDenied(user.id, approvalId, answer);
     return {
       answer,
       approvalId,
@@ -283,7 +283,7 @@ export async function decideAgentApproval(
   try {
     if (action.type === "download_files") {
       const answer = `Starting download for ${action.fileIds.length} file${action.fileIds.length === 1 ? "" : "s"}.`;
-      markAiApprovalExecuted(user.id, approvalId, answer);
+      await markAiApprovalExecuted(user.id, approvalId, answer);
       return {
         answer,
         approvalId,
@@ -296,8 +296,8 @@ export async function decideAgentApproval(
       };
     }
 
-    const answer = executeAgentTool(user, action);
-    markAiApprovalExecuted(user.id, approvalId, answer);
+    const answer = await executeAgentTool(user, action);
+    await markAiApprovalExecuted(user.id, approvalId, answer);
     return {
       answer,
       approvalId,
@@ -306,7 +306,7 @@ export async function decideAgentApproval(
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Agent action failed.";
-    markAiApprovalFailed(user.id, approvalId, message);
+    await markAiApprovalFailed(user.id, approvalId, message);
     throw error;
   }
 }

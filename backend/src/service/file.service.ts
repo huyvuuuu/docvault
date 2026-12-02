@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { createFile, findFileById, findFilesByWorkspace, moveFile, renameFile, softDeleteFile, updateFileVisibility } from "../respository/file.repository";
@@ -6,6 +7,7 @@ import type { FileRecord } from "../types/file";
 import type { FolderRecord } from "../types/folder";
 import { createTrashItem } from "../respository/trash.repository";
 import { indexFileContent } from "./document-index.service";
+import { newStorageKey, storage } from "./storage.service";
 
 type TreeFile = {
   id: string;
@@ -41,60 +43,60 @@ export class FileError extends Error {
   }
 }
 
-export function getDownloadableFile(fileId: string): FileRecord {
-  const file = findFileById(fileId);
+export async function getDownloadableFile(fileId: string): Promise<FileRecord> {
+  const file = await findFileById(fileId);
   if (!file) throw new FileError(404, "File not found.");
   return file;
 }
 
-export function updateWorkspaceFile(fileId: string, input: { name?: unknown; visibility?: unknown; folderId?: unknown; placement?: unknown }): FileRecord {
+export async function updateWorkspaceFile(fileId: string, input: { name?: unknown; visibility?: unknown; folderId?: unknown; placement?: unknown }): Promise<FileRecord> {
   if (typeof input.name === "string") {
     const name = input.name.trim();
     if (!name) throw new FileError(400, "File name is required.");
-    const file = renameFile(fileId, name);
+    const file = await renameFile(fileId, name);
     if (!file) throw new FileError(404, "File not found.");
     return file;
   }
   if (input.visibility === "public" || input.visibility === "private") {
-    const file = updateFileVisibility(fileId, input.visibility);
+    const file = await updateFileVisibility(fileId, input.visibility);
     if (!file) throw new FileError(404, "File not found.");
     if (input.visibility === "public" && file.folder_id) {
-      publishFolderAncestors(file.folder_id);
+      await publishFolderAncestors(file.folder_id);
     }
     return file;
   }
   if (input.folderId === null || typeof input.folderId === "string") {
-    const source = findFileById(fileId);
+    const source = await findFileById(fileId);
     if (!source) throw new FileError(404, "File not found.");
     if (input.folderId) {
-      const folder = findFolderById(input.folderId);
+      const folder = await findFolderById(input.folderId);
       if (!folder || folder.workspace_id !== source.workspace_id) throw new FileError(400, "Destination folder does not belong to this workspace.");
     }
-    const file = moveFile(source, input.folderId, input.placement === "bottom" ? "bottom" : "top");
+    const file = await moveFile(source, input.folderId, input.placement === "bottom" ? "bottom" : "top");
     if (!file) throw new FileError(404, "File not found.");
     return file;
   }
   throw new FileError(400, "Provide a file name or visibility.");
 }
 
-export function deleteWorkspaceFile(fileId: string, userId: string): void {
-  const file = findFileById(fileId);
-  if (!file || !softDeleteFile(fileId)) throw new FileError(404, "File not found.");
-  createTrashItem(file.workspace_id, "file", file.id, userId);
+export async function deleteWorkspaceFile(fileId: string, userId: string): Promise<void> {
+  const file = await findFileById(fileId);
+  if (!file || !(await softDeleteFile(fileId))) throw new FileError(404, "File not found.");
+  await createTrashItem(file.workspace_id, "file", file.id, userId);
 }
 
-export function getWorkspaceTree(workspaceId: string, includePrivate = true): WorkspaceTree {
-  if (!workspaceExists(workspaceId)) {
+export async function getWorkspaceTree(workspaceId: string, includePrivate = true): Promise<WorkspaceTree> {
+  if (!(await workspaceExists(workspaceId))) {
     throw new FileError(404, "Workspace not found.");
   }
 
-  const allFiles = findFilesByWorkspace(workspaceId);
-  allFiles.forEach((file) => {
+  const allFiles = await findFilesByWorkspace(workspaceId);
+  for (const file of allFiles) {
     if (file.visibility === "public" && file.folder_id) {
-      publishFolderAncestors(file.folder_id);
+      await publishFolderAncestors(file.folder_id);
     }
-  });
-  const allFolders = findFoldersByWorkspace(workspaceId);
+  }
+  const allFolders = await findFoldersByWorkspace(workspaceId);
   const files = allFiles.filter((file) => includePrivate || file.visibility === "public");
   const folders = includePrivate ? allFolders : visibleFoldersForSharedWorkspace(allFolders, files);
   const nodes = new Map<string, TreeFolder>();
@@ -163,11 +165,11 @@ export async function uploadWorkspaceFiles({
   uploads: Express.Multer.File[];
   relativePaths: string[];
 }): Promise<void> {
-  if (!workspaceExists(workspaceId)) {
+  if (!(await workspaceExists(workspaceId))) {
     throw new FileError(404, "Workspace not found.");
   }
   if (parentFolderId) {
-    const parentFolder = findFolderById(parentFolderId);
+    const parentFolder = await findFolderById(parentFolderId);
     if (!parentFolder || parentFolder.workspace_id !== workspaceId) {
       throw new FileError(400, "Parent folder does not belong to this workspace.");
     }
@@ -180,9 +182,16 @@ export async function uploadWorkspaceFiles({
     const relativePath = relativePaths[index] || upload.originalname;
     const pathParts = relativePath.replaceAll("\\", "/").split("/").filter(Boolean);
     const name = pathParts.pop() || upload.originalname;
-    const folderId = ensureFolderPath(workspaceId, parentFolderId, pathParts, userId);
+    const folderId = await ensureFolderPath(workspaceId, parentFolderId, pathParts, userId);
 
-    const file = createFile({
+    const storageKey = newStorageKey();
+    try {
+      await storage.putFile(storageKey, upload.path, upload.mimetype || undefined);
+    } finally {
+      await fs.promises.rm(upload.path, { force: true });
+    }
+
+    const file = await createFile({
       id: randomUUID(),
       workspaceId,
       folderId,
@@ -191,28 +200,22 @@ export async function uploadWorkspaceFiles({
       mimeType: upload.mimetype || null,
       sizeBytes: upload.size,
       sortOrder: Date.now() + index,
-      storagePath: upload.path,
+      storagePath: storageKey,
       createdBy: userId,
     });
     await indexFileContent(file);
   }
 }
 
-function ensureFolderPath(workspaceId: string, parentFolderId: string | null, segments: string[], userId: string): string | null {
-  return segments.reduce<string | null>((currentParentId, segment) => {
-    const existing = findChildFolder(workspaceId, currentParentId, segment);
-    if (existing) {
-      return existing.id;
-    }
-
-    return createFolder({
-      id: randomUUID(),
-      workspaceId,
-      parentFolderId: currentParentId,
-      name: segment,
-      createdBy: userId,
-    }).id;
-  }, parentFolderId);
+async function ensureFolderPath(workspaceId: string, parentFolderId: string | null, segments: string[], userId: string): Promise<string | null> {
+  let currentParentId = parentFolderId;
+  for (const segment of segments) {
+    const existing = await findChildFolder(workspaceId, currentParentId, segment);
+    currentParentId = existing
+      ? existing.id
+      : (await createFolder({ id: randomUUID(), workspaceId, parentFolderId: currentParentId, name: segment, createdBy: userId })).id;
+  }
+  return currentParentId;
 }
 
 function toTreeFolder(folder: FolderRecord): Omit<TreeFolder, "files" | "children"> {

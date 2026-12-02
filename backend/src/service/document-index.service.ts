@@ -6,6 +6,7 @@ import * as XLSX from "xlsx";
 import { PDFParse } from "pdf-parse";
 import type { FileRecord } from "../types/file";
 import { hasDocumentChunks, replaceDocumentChunks } from "../respository/document.repository";
+import { storage } from "./storage.service";
 
 const plainTextExtensions = new Set([
   ".txt",
@@ -51,20 +52,18 @@ function canIndexFile(file: FileRecord): boolean {
   return canIndexExtension(path.extname(file.name).toLowerCase());
 }
 
-export async function extractDocumentText(name: string, storagePath: string): Promise<string> {
+export async function extractTextFromBuffer(name: string, buffer: Buffer): Promise<string> {
   const extension = path.extname(name).toLowerCase();
 
-  if (plainTextExtensions.has(extension)) {
-    return fs.readFileSync(storagePath, "utf8");
-  }
+  if (plainTextExtensions.has(extension)) return buffer.toString("utf8");
 
   if (extension === ".docx") {
-    const result = await mammoth.extractRawText({ path: storagePath });
+    const result = await mammoth.extractRawText({ buffer });
     return result.value;
   }
 
   if (extension === ".xlsx" || extension === ".xls") {
-    const workbook = XLSX.readFile(storagePath, { cellDates: true });
+    const workbook = XLSX.read(buffer, { type: "buffer", cellDates: true });
     return workbook.SheetNames
       .map((sheetName) => {
         const sheet = workbook.Sheets[sheetName];
@@ -75,7 +74,6 @@ export async function extractDocumentText(name: string, storagePath: string): Pr
   }
 
   if (extension === ".pdf") {
-    const buffer = fs.readFileSync(storagePath);
     const parser = new PDFParse({ data: buffer });
     const result = await parser.getText();
     await parser.destroy();
@@ -85,13 +83,18 @@ export async function extractDocumentText(name: string, storagePath: string): Pr
   return "";
 }
 
+// For a file that is on this machine's disk, such as an attachment of the AI chat.
+export async function extractDocumentText(name: string, filePath: string): Promise<string> {
+  return extractTextFromBuffer(name, fs.readFileSync(filePath));
+}
+
 async function extractFileText(file: FileRecord): Promise<string> {
-  return extractDocumentText(file.name, file.storage_path);
+  return extractTextFromBuffer(file.name, await storage.getBuffer(file.storage_path));
 }
 
 export async function indexFileContent(file: FileRecord): Promise<void> {
   if (!canIndexFile(file)) return;
-  if (!fs.existsSync(file.storage_path)) return;
+  if (!(await storage.exists(file.storage_path))) return;
 
   let content = "";
   try {
@@ -109,11 +112,11 @@ export async function indexFileContent(file: FileRecord): Promise<void> {
     searchText: normalizeSearchText(chunk),
   }));
 
-  replaceDocumentChunks(file.id, chunks);
+  await replaceDocumentChunks(file.id, chunks);
 }
 
 export async function ensureFileContentIndexed(file: FileRecord): Promise<void> {
-  if (!canIndexFile(file) || hasDocumentChunks(file.id)) return;
+  if (!canIndexFile(file) || (await hasDocumentChunks(file.id))) return;
   await indexFileContent(file);
 }
 
