@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { describeBrowser, getDevice, saveDeviceName, type Device } from "../lib/device";
-import { emptySyncState, runSync, type SyncState } from "../lib/localSync";
+import { emptySyncState, LocalFolderGoneError, runSync, trashServerFolder, type SyncState } from "../lib/localSync";
 import { deleteSyncLink, fetchSyncLinks, registerSyncLink, renameSyncDevice, type SyncLink } from "../lib/syncApi";
 import { kvDelete, kvGet, kvSet } from "../lib/syncStore";
 
@@ -33,6 +33,7 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
   const lastTreeRefresh = useRef(0);
   const rerun = useRef(new Set<string>());
   const runAgain = useRef<(id: string) => Promise<void>>(async () => undefined);
+  const disconnectRef = useRef<(id: string) => Promise<void>>(async () => undefined);
   const pendingHandle = useRef<FileSystemDirectoryHandle | null>(null);
   const deviceRef = useRef(device);
   const linksRef = useRef<LocalLink[]>([]);
@@ -168,6 +169,18 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
         }
       }
     } catch (error) {
+      // The synced folder was deleted on this computer: delete it in Stargate too (it goes to Trash) and stop syncing it.
+      if (error instanceof LocalFolderGoneError) {
+        try {
+          if (link.folderId) await trashServerFolder(link.folderId, currentToken);
+          await disconnectRef.current(id);
+          latest.current.onServerChanged();
+          latest.current.notify(`"${link.name}" was deleted on this computer, so it was moved to Trash in Stargate.`);
+          return;
+        } catch {
+          // Shown as a normal sync error below, and tried again on the next sync.
+        }
+      }
       const message = error instanceof Error ? error.message : "Local sync failed.";
       latest.current.onServerChanged();
       setLinks((current) => current.map((item) => (item.id === id ? { ...item, status: "error", progress: undefined, error: message } : item)));
@@ -303,6 +316,8 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
     await removeLocal(id);
     await refreshRemote();
   }, [refreshRemote, remoteLinks, removeLocal]);
+
+  useEffect(() => { disconnectRef.current = disconnect; }, [disconnect]);
 
   // Remove a row for another computer. That computer notices on its next sync and stops by itself.
   const removeRemote = useCallback(async (linkId: string) => {

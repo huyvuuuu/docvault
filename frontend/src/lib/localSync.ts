@@ -25,6 +25,17 @@ export type SyncResult = {
 
 export const emptySyncState: SyncState = { files: {}, folders: {} };
 
+/** The linked folder itself no longer exists on this computer (deleted, or moved away). */
+export class LocalFolderGoneError extends Error {
+  constructor(name: string) { super(`"${name}" no longer exists on this computer.`); }
+}
+
+// Moves a workspace folder, and everything in it, to Trash.
+export async function trashServerFolder(folderId: string, token: string): Promise<void> {
+  const response = await apiFetch(`/api/workspaces/folders/${folderId}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
+  if (!response.ok && response.status !== 404) throw new Error(await readError(response, "Unable to move the folder to Trash"));
+}
+
 const ignoredNames = new Set(["desktop.ini", ".DS_Store", "Thumbs.db"]);
 const ignoredDirectories = new Set(["node_modules", ".git", ".svn", ".hg", "__pycache__"]);
 const shouldIgnore = (name: string, kind: "file" | "directory") =>
@@ -190,6 +201,14 @@ export async function runSync(options: {
 }): Promise<SyncResult> {
   const { root, linkName, folderId, workspaceId, token, previous, onLinked, onProgress } = options;
   const headers = { Authorization: `Bearer ${token}` };
+
+  // Checked before anything else, so a deleted folder is never mistaken for an empty one.
+  try {
+    await listEntries(root);
+  } catch (error) {
+    if (isNotFound(error)) throw new LocalFolderGoneError(linkName);
+    throw error;
+  }
 
   const loadTree = async (): Promise<Tree> => {
     const response = await apiFetch(`/api/workspaces/${workspaceId}/tree`, { headers });
