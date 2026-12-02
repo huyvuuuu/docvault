@@ -102,7 +102,6 @@ function SearchView() {
 
   // Everything that matches the words and the filters except the type group, so each chip can show its own count.
   const base: Match[] = useMemo(() => {
-    if (!searchActive) return [];
     return allFiles
       .filter((file) => matchesFilters(file, filters))
       .flatMap<Match>((file) => {
@@ -111,7 +110,7 @@ function SearchView() {
         if (text.length > 0 && !nameMatch && !snippet) return [];
         return [{ file, path: paths.get(file.id) ?? "My files", nameMatch, snippet }];
       });
-  }, [allFiles, filters, text, content, paths, searchActive]);
+  }, [allFiles, filters, text, content, paths]);
 
   const activeTypes = group ? typeGroups.find((item) => item.label === group)?.types ?? [] : null;
   const results = base
@@ -175,11 +174,11 @@ function SearchView() {
           </div>
         </section>
 
-        {searchActive ? (
+        {(
           <>
             <div className="flex items-center gap-3 px-1">
               <h1 className="flex-1 text-[15px] font-semibold text-gray-900">
-                {results.length} result{results.length === 1 ? "" : "s"}{text ? <> for “{query.trim()}”</> : null}
+                {searchActive ? <>{results.length} result{results.length === 1 ? "" : "s"}{text ? <> for “{query.trim()}”</> : null}</> : <>All files ({results.length})</>}
                 {searching ? <span className="ml-2 text-xs font-normal text-gray-400">searching inside documents…</span> : null}
               </h1>
             </div>
@@ -208,8 +207,6 @@ function SearchView() {
               ) : null}
             </div>
           </>
-        ) : (
-          <p className="py-10 text-center text-sm text-gray-400">Type to search, or pick a filter to browse by type, date, access or size.</p>
         )}
       </div>
     </div>
