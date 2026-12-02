@@ -35,6 +35,8 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
   const runAgain = useRef<(id: string) => Promise<void>>(async () => undefined);
   const disconnectRef = useRef<(id: string) => Promise<void>>(async () => undefined);
   const pendingHandle = useRef<FileSystemDirectoryHandle | null>(null);
+  // Set once the links saved on this computer have been read, so leftovers on the server can be cleaned up safely.
+  const storedLoaded = useRef(false);
   const deviceRef = useRef(device);
   const linksRef = useRef<LocalLink[]>([]);
   const latest = useRef({ token, workspaceId, userCode, onServerChanged, notify });
@@ -77,6 +79,19 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
     } catch {
       return;
     }
+    // A row for this computer with no matching folder here is a leftover (for example a sync that finished
+    // just after Stop was pressed). Remove it so the folder stops showing as synced.
+    // Read the saved links fresh, since another tab on this computer may have just added one.
+    const savedHere = storedLoaded.current ? await kvGet<StoredLink[]>(linksKey).catch(() => undefined) : undefined;
+    if (savedHere) {
+      const leftovers = list.filter((remote) => remote.deviceId === deviceRef.current.id
+        && !savedHere.some((link) => link.folderId === remote.folderId)
+        && !stored.current.some((link) => link.folderId === remote.folderId));
+      if (leftovers.length) {
+        await Promise.all(leftovers.map((remote) => deleteSyncLink(currentToken, remote.id).catch(() => undefined)));
+        list = list.filter((remote) => !leftovers.includes(remote));
+      }
+    }
     setRemoteLinks(list);
     for (const link of [...stored.current]) {
       if (!link.registered || !link.folderId) continue;
@@ -86,7 +101,7 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
         latest.current.notify(`"${link.name}" is no longer synced on this computer. It was removed from Stargate.`, true);
       }
     }
-  }, [removeLocal]);
+  }, [linksKey, removeLocal]);
 
   const syncLink = useCallback(async (id: string) => {
     const link = stored.current.find((item) => item.id === id);
@@ -125,6 +140,8 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
           setLinks((current) => current.map((item) => (item.id === id ? { ...item, progress: text } : item)));
         },
       });
+      // Stop was pressed while this run was going: drop the result instead of marking the folder synced again.
+      if (!stored.current.some((item) => item.id === id)) return;
       await kvSet(stateKey(id), result.state);
       if (link.folderId !== result.folderId) {
         link.folderId = result.folderId;
@@ -149,6 +166,7 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
       if (changed || due || !link.registered) {
         try {
           const dev = deviceRef.current;
+          if (!stored.current.some((item) => item.id === id)) return;
           await registerSyncLink(currentToken, {
             deviceId: dev.id,
             deviceName: dev.name,
@@ -205,7 +223,9 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
     let cancelled = false;
     void (async () => {
       const saved = (await kvGet<StoredLink[]>(linksKey).catch(() => undefined)) ?? [];
-      if (cancelled || !saved.length) return;
+      if (cancelled) return;
+      storedLoaded.current = true;
+      if (!saved.length) { void refreshRemote(); return; }
       stored.current = saved;
       const views: LocalLink[] = [];
       for (const link of saved) {
@@ -217,7 +237,7 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
       for (const view of views) if (view.status === "idle") void syncLink(view.id);
     })();
     return () => { cancelled = true; };
-  }, [linksKey, userCode, syncLink]);
+  }, [linksKey, userCode, syncLink, refreshRemote]);
 
   // Load the computer list once a session exists (also covers a folder that needs permission and cannot sync yet).
   useEffect(() => {
@@ -328,11 +348,14 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
   const disconnect = useCallback(async (id: string) => {
     const link = stored.current.find((item) => item.id === id);
     const currentToken = latest.current.token;
-    if (link?.folderId && currentToken) {
-      const mine = remoteLinks.find((remote) => remote.deviceId === deviceRef.current.id && remote.folderId === link.folderId);
-      if (mine) await deleteSyncLink(currentToken, mine.id).catch(() => undefined);
-    }
+    // Forget it locally first, so a sync run still in progress cannot mark it synced again.
     await removeLocal(id);
+    if (link?.folderId && currentToken) {
+      // Read the list fresh: the copy in state can be out of date.
+      const list = await fetchSyncLinks(currentToken).catch(() => remoteLinks);
+      const mine = list.filter((remote) => remote.deviceId === deviceRef.current.id && remote.folderId === link.folderId);
+      await Promise.all(mine.map((remote) => deleteSyncLink(currentToken, remote.id).catch(() => undefined)));
+    }
     await refreshRemote();
   }, [refreshRemote, remoteLinks, removeLocal]);
 
