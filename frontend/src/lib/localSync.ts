@@ -277,12 +277,8 @@ export async function runSync(options: {
   // instead of being downloaded again. Trash keeps them for 30 days.
   const local = { files: new Set<string>(), folders: new Set<string>() };
   await scanLocal(root, "", local);
-  const hadItems = Object.keys(previous.files).length + Object.keys(previous.folders).length > 0;
-  const localEmpty = local.files.size === 0 && local.folders.size === 0;
   let trashed = 0;
-  // A folder that suddenly reads as completely empty is more likely a drive or permission problem than a
-  // deliberate delete of everything, so nothing is trashed then; the files come back from Stargate.
-  if (hadItems && !localEmpty) {
+  {
     const trashOnServer = async (kind: "files" | "folders", id: string) => {
       const response = await apiFetch(`/api/workspaces/${kind}/${id}`, { method: "DELETE", headers });
       if (!response.ok && response.status !== 404) throw new Error(await readError(response, "Unable to move a deleted item to Trash"));
@@ -315,6 +311,9 @@ export async function runSync(options: {
   let downloaded = 0;
   for (const folderPath of Object.values(serverFolders)) await directoryAt(root, folderPath.split("/"), true);
   for (const [key, filePath] of Object.entries(serverFiles)) {
+    // A file this computer already had is never fetched again: if it is missing now, it was deleted here
+    // while this run was going, and the next run moves it to Trash.
+    if (previous.files[key]) continue;
     const segments = filePath.split("/");
     const name = segments.pop() as string;
     const directory = await directoryAt(root, segments, true);
