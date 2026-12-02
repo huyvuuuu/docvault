@@ -16,14 +16,13 @@ type Note = {
 type PreviewPanelProps = {
   file: DocFile;
   onClose: () => void;
-  onOpen: () => void;
   onDownload: () => void;
   canDownload?: boolean;
 };
 
 type PreviewTab = "preview" | "metadata" | "notes";
 
-function PreviewPanel({ file, onClose, onOpen, onDownload, canDownload = true }: PreviewPanelProps) {
+function PreviewPanel({ file, onClose, onDownload, canDownload = true }: PreviewPanelProps) {
   const [activeTab, setActiveTab] = useState<PreviewTab>("preview");
   const [zoom, setZoom] = useState(100);
   const [notes, setNotes] = useState<Note[]>([]);
@@ -79,9 +78,6 @@ function PreviewPanel({ file, onClose, onOpen, onDownload, canDownload = true }:
               {tab === "notes" && notes.length > 0 ? <span className="ml-1 rounded-full bg-orange-100 px-1 text-[9px] text-orange-700">{notes.length}</span> : null}
             </button>
           ))}
-          {canDownload ? <button type="button" onClick={onOpen} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-gray-100" aria-label="Open with app" title="Open with app">
-            <i className="ti ti-external-link text-sm" />
-          </button> : null}
           {canDownload ? <button type="button" onClick={onDownload} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-gray-100" aria-label="Download">
             <i className="ti ti-download text-sm" />
           </button> : null}

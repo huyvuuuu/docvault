@@ -48,8 +48,19 @@ function canIndexExtension(extension: string): boolean {
   return plainTextExtensions.has(extension) || officeExtensions.has(extension);
 }
 
+// Reading text out of a big file needs several times its size in memory; a small server must not try.
+const maxIndexBytes = Number(process.env.MAX_INDEX_BYTES ?? 12 * 1024 * 1024);
+
 function canIndexFile(file: FileRecord): boolean {
-  return canIndexExtension(path.extname(file.name).toLowerCase());
+  return canIndexExtension(path.extname(file.name).toLowerCase()) && file.size_bytes <= maxIndexBytes;
+}
+
+// One file is read at a time, so several uploads or searches cannot add up to more memory than the server has.
+let indexQueue: Promise<unknown> = Promise.resolve();
+function runOneAtATime<T>(work: () => Promise<T>): Promise<T> {
+  const result = indexQueue.then(work, work);
+  indexQueue = result.catch(() => undefined);
+  return result;
 }
 
 export async function extractTextFromBuffer(name: string, buffer: Buffer): Promise<string> {
@@ -92,8 +103,12 @@ async function extractFileText(file: FileRecord): Promise<string> {
   return extractTextFromBuffer(file.name, await storage.getBuffer(file.storage_path));
 }
 
-export async function indexFileContent(file: FileRecord): Promise<void> {
-  if (!canIndexFile(file)) return;
+export function indexFileContent(file: FileRecord): Promise<void> {
+  if (!canIndexFile(file)) return Promise.resolve();
+  return runOneAtATime(() => indexFileContentNow(file));
+}
+
+async function indexFileContentNow(file: FileRecord): Promise<void> {
   if (!(await storage.exists(file.storage_path))) return;
 
   let content = "";

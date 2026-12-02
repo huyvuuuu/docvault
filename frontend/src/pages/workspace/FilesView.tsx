@@ -172,7 +172,6 @@ function FilesView({ shared = false }: { shared?: boolean }) {
               <PreviewPanel
                 file={fileTree.selectedFile}
                 onClose={fileTree.closePreview}
-                onOpen={() => void download([fileTree.selectedFile!.id])}
                 onDownload={() => void download([fileTree.selectedFile!.id])}
                 canDownload={!sharedAccess || sharedAccess.permission === "view_download"}
               />
