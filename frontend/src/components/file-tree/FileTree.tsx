@@ -522,7 +522,6 @@ function FileTree({
     }
     try {
       await onDownloadFiles(fileIds);
-      onNotify(`${fileIds.length} file${fileIds.length === 1 ? "" : "s"} downloaded successfully.`);
     } catch (error) {
       onNotify(error instanceof Error ? error.message : "Unable to download files.", true);
     }
@@ -531,7 +530,6 @@ function FileTree({
   async function deleteSelected(ids: string[]) {
     try {
       await onDeleteItems(ids);
-      onNotify(`${ids.length} item${ids.length === 1 ? "" : "s"} moved to Trash.`);
     } catch (error) {
       onNotify(error instanceof Error ? error.message : "Unable to delete items.", true);
     }

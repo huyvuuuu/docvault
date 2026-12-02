@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../lib/api";
+import { plural, track } from "../lib/activity";
 import type { FileType } from "../types/file";
 
 
@@ -19,9 +20,38 @@ export function useTrash(workspaceId: string, token: string | null) {
     } finally { setLoading(false); }
   }, [workspaceId, token]);
   useEffect(() => { void load(); }, [load]);
-  const restore = async (trashId: string) => { const response = await apiFetch(`/api/workspaces/trash/${trashId}/restore`, { method: "POST", headers: { Authorization: `Bearer ${token ?? ""}` } }); if (!response.ok) throw new Error("Unable to restore item."); await load(); };
-  const purge = async (trashId: string) => { const response = await apiFetch(`/api/workspaces/trash/${trashId}`, { method: "DELETE", headers: { Authorization: `Bearer ${token ?? ""}` } }); if (!response.ok) throw new Error("Unable to delete item forever."); await load(); };
-  const restoreAll = async () => { const response = await apiFetch(`/api/workspaces/${workspaceId}/trash/restore-all`, { method: "POST", headers: { Authorization: `Bearer ${token ?? ""}` } }); if (!response.ok) throw new Error("Unable to restore all items."); await load(); };
-  const purgeAll = async () => { const response = await apiFetch(`/api/workspaces/${workspaceId}/trash`, { method: "DELETE", headers: { Authorization: `Bearer ${token ?? ""}` } }); if (!response.ok) throw new Error("Unable to delete all items forever."); await load(); };
+  const nameOf = (trashId: string) => items.find((item) => item.id === trashId)?.name ?? "item";
+  const call = async (path: string, method: string, failure: string) => {
+    const response = await apiFetch(path, { method, headers: { Authorization: `Bearer ${token ?? ""}` } });
+    if (!response.ok) throw new Error(failure);
+  };
+  const restore = (trashId: string) => {
+    const name = nameOf(trashId);
+    return track("restore", `Restoring "${name}"`, async () => {
+      setItems((current) => current.filter((item) => item.id !== trashId));
+      try { await call(`/api/workspaces/trash/${trashId}/restore`, "POST", "Unable to restore item."); } finally { await load(); }
+    }, `Restored "${name}"`);
+  };
+  const purge = (trashId: string) => {
+    const name = nameOf(trashId);
+    return track("purge", `Deleting "${name}" forever`, async () => {
+      setItems((current) => current.filter((item) => item.id !== trashId));
+      try { await call(`/api/workspaces/trash/${trashId}`, "DELETE", "Unable to delete item forever."); } finally { await load(); }
+    }, `Deleted "${name}" forever`);
+  };
+  const restoreAll = () => {
+    const count = items.length;
+    return track("restore", `Restoring ${plural(count, "item")}`, async () => {
+      await call(`/api/workspaces/${workspaceId}/trash/restore-all`, "POST", "Unable to restore all items.");
+      await load();
+    }, `Restored ${plural(count, "item")}`);
+  };
+  const purgeAll = () => {
+    const count = items.length;
+    return track("purge", `Emptying Trash (${plural(count, "item")})`, async () => {
+      setItems([]);
+      try { await call(`/api/workspaces/${workspaceId}/trash`, "DELETE", "Unable to delete all items forever."); } finally { await load(); }
+    }, "Trash emptied");
+  };
   return { items, loading, load, restore, purge, restoreAll, purgeAll };
 }

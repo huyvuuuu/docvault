@@ -12,6 +12,7 @@ import { defaultDeviceName, describeBrowser } from "../lib/device";
 import { cleanSendItemIds, getSendItems } from "../lib/sendItems";
 import type { Folder } from "../types/file";
 import Sidebar from "../components/layout/Sidebar";
+import ActivityTray from "../components/common/ActivityTray";
 import SendPanel from "../components/panels/SendPanel";
 import NameDeviceDialog from "../components/sync/NameDeviceDialog";
 import SyncDetailsDialog from "../components/sync/SyncDetailsDialog";
@@ -159,6 +160,8 @@ function WorkspacePage() {
         </div>
 
         {notice ? <div className={`absolute bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-2 text-xs font-medium text-white shadow-lg ${notice.danger ? "bg-red-600" : "bg-gray-900"}`}>{notice.message}</div> : null}
+
+        <ActivityTray />
 
         {sendOpen ? (
           <div className="fixed inset-0 z-40 grid place-items-center bg-gray-900/40 p-4" onClick={() => setSendOpen(false)}>

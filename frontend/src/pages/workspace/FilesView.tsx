@@ -41,7 +41,6 @@ function FilesView({ shared = false }: { shared?: boolean }) {
   };
 
   const download = (fileIds: string[]) => fileTree.downloadFiles(fileIds)
-    .then(() => notify("File downloaded successfully."))
     .catch((error: unknown) => notify(error instanceof Error ? error.message : "Unable to download file.", true));
 
   if (shared && !sharedAccess) {
@@ -149,10 +148,9 @@ function FilesView({ shared = false }: { shared?: boolean }) {
           onRefresh={fileTree.refreshTree}
           onDownloadFiles={fileTree.downloadFiles}
           onDeleteItems={async (ids) => {
-            await fileTree.deleteItems(ids);
             multiSelect.clearChecked();
-            await trash.load();
-            notify(`${ids.length} item${ids.length === 1 ? "" : "s"} moved to Trash.`);
+            await fileTree.deleteItems(ids);
+            void trash.load();
           }}
           onSend={openSend}
           onNotify={notify}

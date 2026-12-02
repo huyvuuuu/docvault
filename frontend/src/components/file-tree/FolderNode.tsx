@@ -1,3 +1,4 @@
+import { useIsPending } from "../../lib/activity";
 import { useState } from "react";
 import { visibilityIcon } from "../../lib/constants";
 import { sortFiles, sortFolders } from "../../lib/fileSort";
@@ -113,6 +114,7 @@ function FolderNode({
       : <i className={`ti ${isOpen ? "ti-folder-open" : "ti-folder"} text-base text-amber-500`} />;
   const [draftName, setDraftName] = useState(folder.name);
   const [isDragTarget, setIsDragTarget] = useState(false);
+  const pending = useIsPending(folder.id);
 
   const toggleFolderChecked = () => {
     selectableIds.forEach((itemId) => {
@@ -142,7 +144,7 @@ function FolderNode({
         onDragOver={(event) => { if (!readOnly && event.dataTransfer.types.includes("application/x-docvault-file")) { event.preventDefault(); setIsDragTarget(true); } }}
         onDragLeave={() => setIsDragTarget(false)}
         onDrop={(event) => { const sourceId = event.dataTransfer.getData("application/x-docvault-file"); if (!readOnly && sourceId) { event.preventDefault(); event.stopPropagation(); onDropOnFolder?.(sourceId, folder.id); } setIsDragTarget(false); }}
-        className={`group relative flex h-9 w-full items-center gap-1.5 pr-3 text-left text-[13px] text-gray-900 hover:bg-gray-200/60 ${flashFolderId === folder.id ? "animate-pulse bg-blue-100 ring-1 ring-inset ring-blue-300" : ""} ${isDragTarget ? "bg-blue-50 ring-1 ring-inset ring-blue-400" : ""}`}
+        className={`group relative flex h-9 w-full items-center gap-1.5 pr-3 text-left text-[13px] text-gray-900 hover:bg-gray-200/60 ${flashFolderId === folder.id ? "animate-pulse bg-blue-100 ring-1 ring-inset ring-blue-300" : ""} ${isDragTarget ? "bg-blue-50 ring-1 ring-inset ring-blue-400" : ""} ${pending ? "item-pending" : ""}`}
         style={{ paddingLeft: `${12 + depth * 18}px` }}
       >
         {!readOnly ? <span
@@ -200,6 +202,7 @@ function FolderNode({
             <span className="truncate">{folder.name}</span>
           </button>
         )}
+        {pending ? <i className="ti ti-loader-2 animate-spin text-sm text-blue-500" aria-label="Working" /> : null}
         <span className="text-[10px] text-gray-400 opacity-70 group-hover:hidden">
           {folder.date}
         </span>

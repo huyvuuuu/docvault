@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { visibilityIcon } from "../../lib/constants";
 import FileTypeIcon from "../common/FileTypeIcon";
+import { useIsPending } from "../../lib/activity";
 import type { DocFile, Visibility } from "../../types/file";
 
 type FileNodeProps = {
@@ -18,6 +19,7 @@ function FileNode({ file, indent = 0, selected, flash, checked, pinned, searchQu
   const menuOpen = openActionMenuId === menuId;
   const [draftName, setDraftName] = useState(file.name);
   const [dropPlacement, setDropPlacement] = useState<"top" | "bottom" | null>(null);
+  const pending = useIsPending(file.id);
 
   const saveName = async () => {
     const name = draftName.trim();
@@ -26,7 +28,7 @@ function FileNode({ file, indent = 0, selected, flash, checked, pinned, searchQu
   };
 
   return (
-    <div draggable={!readOnly && !editing} onDragStart={(event) => { event.dataTransfer.setData("application/x-docvault-file", file.id); event.dataTransfer.effectAllowed = "move"; }} onDragOver={(event) => { if (!readOnly && event.dataTransfer.types.includes("application/x-docvault-file")) { event.preventDefault(); setDropPlacement(event.clientY < event.currentTarget.getBoundingClientRect().top + event.currentTarget.clientHeight / 2 ? "top" : "bottom"); } }} onDragLeave={() => setDropPlacement(null)} onDrop={(event) => { const sourceId = event.dataTransfer.getData("application/x-docvault-file"); if (!readOnly && sourceId && sourceId !== file.id) { event.preventDefault(); event.stopPropagation(); onDropOnFile?.(sourceId, event.clientY < event.currentTarget.getBoundingClientRect().top + event.currentTarget.clientHeight / 2 ? "top" : "bottom"); } setDropPlacement(null); }} onClick={() => !editing && onSelect(file.id)} style={{ paddingLeft: `${12 + indent * 18}px` }} className={`group relative flex h-9 w-full items-center gap-1.5 pr-3 text-left text-[13px] transition-colors hover:bg-gray-200/60 ${!readOnly ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${flash ? "animate-pulse bg-blue-100 ring-1 ring-inset ring-blue-300" : selected ? "bg-blue-50" : "bg-transparent"} ${dropPlacement === "top" ? "ring-2 ring-inset ring-blue-400" : dropPlacement === "bottom" ? "border-b-2 border-blue-500" : ""}`}>
+    <div draggable={!readOnly && !editing} onDragStart={(event) => { event.dataTransfer.setData("application/x-docvault-file", file.id); event.dataTransfer.effectAllowed = "move"; }} onDragOver={(event) => { if (!readOnly && event.dataTransfer.types.includes("application/x-docvault-file")) { event.preventDefault(); setDropPlacement(event.clientY < event.currentTarget.getBoundingClientRect().top + event.currentTarget.clientHeight / 2 ? "top" : "bottom"); } }} onDragLeave={() => setDropPlacement(null)} onDrop={(event) => { const sourceId = event.dataTransfer.getData("application/x-docvault-file"); if (!readOnly && sourceId && sourceId !== file.id) { event.preventDefault(); event.stopPropagation(); onDropOnFile?.(sourceId, event.clientY < event.currentTarget.getBoundingClientRect().top + event.currentTarget.clientHeight / 2 ? "top" : "bottom"); } setDropPlacement(null); }} onClick={() => !editing && onSelect(file.id)} style={{ paddingLeft: `${12 + indent * 18}px` }} className={`group relative flex h-9 w-full items-center gap-1.5 pr-3 text-left text-[13px] transition-colors hover:bg-gray-200/60 ${!readOnly ? "cursor-grab active:cursor-grabbing" : "cursor-pointer"} ${flash ? "animate-pulse bg-blue-100 ring-1 ring-inset ring-blue-300" : selected ? "bg-blue-50" : "bg-transparent"} ${dropPlacement === "top" ? "ring-2 ring-inset ring-blue-400" : dropPlacement === "bottom" ? "border-b-2 border-blue-500" : ""} ${pending ? "item-pending" : ""}`}>
       {indent > 0 ? <span className="pointer-events-none absolute top-0 h-full border-l border-gray-200 group-hover:border-blue-200" style={{ left: `${33 + (indent - 1) * 18}px` }} /> : null}
       {!readOnly ? <span role="checkbox" aria-checked={checked} tabIndex={0} onClick={(event) => { event.stopPropagation(); onToggleChecked(file.id); }} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); onToggleChecked(file.id); } }} className={`relative z-10 grid h-3.5 w-3.5 shrink-0 cursor-pointer place-items-center rounded border text-[9px] ${checked ? "border-blue-500 bg-blue-500 text-white" : "border-gray-300 bg-white"}`}>
         {checked ? <i className="ti ti-check text-xs" /> : null}
@@ -34,6 +36,7 @@ function FileNode({ file, indent = 0, selected, flash, checked, pinned, searchQu
       <span className="w-3 shrink-0" />
       <FileTypeIcon type={file.type} size={18} />
       {editing ? <input autoFocus value={draftName} onFocus={(event) => event.currentTarget.select()} onClick={(event) => event.stopPropagation()} onChange={(event) => setDraftName(event.target.value)} onBlur={() => void saveName()} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { setDraftName(file.name); onFinishEditing(); } }} className="h-5 min-w-0 flex-1 border border-blue-500 bg-white px-1 text-xs text-gray-900 outline-none" aria-label="File name" /> : <span className="min-w-0 flex-1 truncate text-gray-900"><Highlight text={file.name} query={searchQuery} /></span>}
+      {pending ? <i className="ti ti-loader-2 animate-spin text-sm text-blue-500" aria-label="Working" /> : null}
       <span className="text-[10px] text-gray-400 opacity-70 group-hover:hidden">{file.date}</span>
       <i className={`ti ${visibilityIcon[file.visibility]} text-[10px] text-gray-400 opacity-50 group-hover:hidden`} />
       {!readOnly ? <button type="button" data-menu-trigger onClick={(event) => { event.stopPropagation(); onOpenActionMenu(menuOpen ? null : menuId); }} className={`${menuOpen ? "grid" : "hidden"} h-6 w-6 shrink-0 place-items-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-700 group-hover:grid`} aria-label={`Open actions for ${file.name}`} title="More"><i className="ti ti-dots text-sm" /></button> : null}

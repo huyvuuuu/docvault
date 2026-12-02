@@ -27,12 +27,12 @@ function TrashView() {
             <>
               <button
                 type="button"
-                onClick={() => void trash.restoreAll().then(async () => { await fileTree.refreshTree(); notify("Restored all items from Trash."); }).catch((error: unknown) => fail(error, "Unable to restore all items."))}
+                onClick={() => void trash.restoreAll().then(() => fileTree.refreshTree(true)).catch((error: unknown) => fail(error, "Unable to restore all items."))}
                 className="h-9.5 rounded-xl border border-gray-200 px-3.5 text-[13px] font-medium text-gray-800 hover:bg-gray-50"
               >Restore all</button>
               <button
                 type="button"
-                onClick={() => { if (window.confirm("Delete every item in Trash permanently?")) void trash.purgeAll().then(() => notify("Deleted all Trash items permanently.")).catch((error: unknown) => fail(error, "Unable to delete all items forever.")); }}
+                onClick={() => { if (window.confirm("Delete every item in Trash permanently?")) void trash.purgeAll().catch((error: unknown) => fail(error, "Unable to delete all items forever.")); }}
                 className="h-9.5 rounded-xl border border-red-200 px-3.5 text-[13px] font-medium text-red-700 hover:bg-red-50"
               >Empty trash</button>
             </>
@@ -57,14 +57,14 @@ function TrashView() {
                   <div className="flex justify-end gap-1">
                     <button
                       type="button"
-                      onClick={() => void trash.restore(item.id).then(async () => { await fileTree.refreshTree(); if (item.item_type === "file") fileTree.focusFile(item.item_id); else fileTree.focusFolder(item.item_id); notify(`Restored ${item.name}.`); }).catch((error: unknown) => fail(error, "Unable to restore item."))}
+                      onClick={() => void trash.restore(item.id).then(async () => { await fileTree.refreshTree(true); if (item.item_type === "file") fileTree.focusFile(item.item_id); else fileTree.focusFolder(item.item_id); }).catch((error: unknown) => fail(error, "Unable to restore item."))}
                       className="grid h-8 w-8 place-items-center rounded-lg text-gray-600 hover:bg-gray-100"
                       aria-label={`Restore ${item.name}`}
                       title="Restore"
                     ><i className="ti ti-restore text-lg" /></button>
                     <button
                       type="button"
-                      onClick={() => void trash.purge(item.id).then(() => notify(`Deleted ${item.name} permanently.`)).catch((error: unknown) => fail(error, "Unable to delete item forever."))}
+                      onClick={() => void trash.purge(item.id).catch((error: unknown) => fail(error, "Unable to delete item forever."))}
                       className="grid h-8 w-8 place-items-center rounded-lg text-red-700 hover:bg-red-50"
                       aria-label={`Delete ${item.name} forever`}
                       title="Delete forever"
