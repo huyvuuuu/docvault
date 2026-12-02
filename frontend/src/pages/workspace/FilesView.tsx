@@ -66,6 +66,26 @@ function FilesView({ shared = false }: { shared?: boolean }) {
     );
   }
 
+  if (shared && sharedAccess && !fileTree.loading && fileTree.data.folders.length === 0 && fileTree.data.rootFiles.length === 0) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-gray-200 bg-[#f6f5f2] px-5 py-2.5 text-xs">
+          <Link to="/workspace/shared" className="flex items-center gap-1 text-gray-500 hover:text-gray-900"><i className="ti ti-chevron-left text-sm" />Shared with me</Link>
+          <span className="text-[13px] font-semibold text-gray-900">{sharedAccess.owner_name}’s workspace</span>
+          <span className="text-gray-400">{sharedAccess.owner_code}</span>
+        </div>
+        <div className="grid flex-1 place-items-center p-8 text-center">
+          <div className="max-w-sm">
+            <h2 className="text-lg font-semibold text-gray-950">{fileTree.error ? "Unable to load this workspace" : "Nothing is shared with you yet"}</h2>
+            <p className="mt-2 text-sm text-gray-500">
+              {fileTree.error ?? `${sharedAccess.owner_name} has access set up for you, but has not made any files or folders public. Files are private by default; ask ${sharedAccess.owner_name} to set the ones you should see to public.`}
+            </p>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {sharedAccess ? (
