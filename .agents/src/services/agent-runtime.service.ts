@@ -77,7 +77,7 @@ function buildAction(request: AgentChatRequest): { action: AgentToolAction; acti
     return {
       action: { type: "delete_items", itemIds },
       actionName: "delete_items",
-      message: `Cho phép DocVault Agent chuyển ${itemIds.length} item vào Trash?`,
+      message: `Cho phép Stargate Agent chuyển ${itemIds.length} item vào Trash?`,
     };
   }
 
@@ -87,7 +87,7 @@ function buildAction(request: AgentChatRequest): { action: AgentToolAction; acti
     return {
       action: { type: "send_items", itemIds, recipientCode },
       actionName: "send_items",
-      message: `Cho phép DocVault Agent gửi ${itemIds.length} item tới ${recipientCode}?`,
+      message: `Cho phép Stargate Agent gửi ${itemIds.length} item tới ${recipientCode}?`,
     };
   }
 
@@ -97,7 +97,7 @@ function buildAction(request: AgentChatRequest): { action: AgentToolAction; acti
     return {
       action: { type: "rename_item", itemId: itemIds[0], name },
       actionName: "rename_item",
-      message: `Cho phép DocVault Agent đổi tên item đã chọn thành "${name}"?`,
+      message: `Cho phép Stargate Agent đổi tên item đã chọn thành "${name}"?`,
     };
   }
 
@@ -139,7 +139,7 @@ export async function chat(request: AgentChatRequest): Promise<AgentChatResponse
   }
 
   const systemPrompt = [
-    "You are DocVault Agent.",
+    "You are Stargate Agent.",
     "Answer normal questions directly.",
     "If search results are provided, use them to answer document search questions.",
     "Do not claim that you searched files unless tool results are provided.",

@@ -45,7 +45,7 @@ const toolMenu = [
   },
   {
     name: "search_workspace",
-    description: "Use when the user asks to find, count, inspect, summarize, or answer from files/folders in accessible DocVault workspaces.",
+    description: "Use when the user asks to find, count, inspect, summarize, or answer from files/folders in accessible Stargate workspaces.",
     changesData: false,
   },
   {
@@ -164,7 +164,7 @@ async function chooseTool(request: AgentChatRequest): Promise<ToolDecision> {
       {
         role: "system",
         content: [
-          "You are DocVault Agent's tool router.",
+          "You are Stargate Agent's tool router.",
           currentDateContext(),
           "Choose exactly one tool from the menu for the user's next message.",
           "Return only compact JSON with this shape: {\"tool\":\"tool_name\",\"reason\":\"short reason\"}.",
@@ -253,7 +253,7 @@ function buildAction(request: AgentChatRequest): { action: AgentToolAction; acti
       return {
         action: { type: "purge_trash_all", workspaceId: request.activeWorkspaceId },
         actionName: "purge_trash_all",
-        message: "Allow DocVault Agent to permanently delete every item in Trash?",
+        message: "Allow Stargate Agent to permanently delete every item in Trash?",
       };
     }
 
@@ -261,7 +261,7 @@ function buildAction(request: AgentChatRequest): { action: AgentToolAction; acti
     return {
       action: { type: "delete_items", itemIds },
       actionName: "delete_items",
-      message: `Allow DocVault Agent to move ${itemIds.length} item${itemIds.length === 1 ? "" : "s"} to Trash?`,
+      message: `Allow Stargate Agent to move ${itemIds.length} item${itemIds.length === 1 ? "" : "s"} to Trash?`,
     };
   }
 
@@ -269,7 +269,7 @@ function buildAction(request: AgentChatRequest): { action: AgentToolAction; acti
     return {
       action: { type: "restore_trash_all", workspaceId: request.activeWorkspaceId },
       actionName: "restore_trash_all",
-      message: "Allow DocVault Agent to restore every item from Trash?",
+      message: "Allow Stargate Agent to restore every item from Trash?",
     };
   }
 
@@ -279,7 +279,7 @@ function buildAction(request: AgentChatRequest): { action: AgentToolAction; acti
     return {
       action: { type: "send_items", itemIds, recipientCode },
       actionName: "send_items",
-      message: `Allow DocVault Agent to send ${itemIds.length} item${itemIds.length === 1 ? "" : "s"} to ${recipientCode}?`,
+      message: `Allow Stargate Agent to send ${itemIds.length} item${itemIds.length === 1 ? "" : "s"} to ${recipientCode}?`,
     };
   }
 
@@ -288,7 +288,7 @@ function buildAction(request: AgentChatRequest): { action: AgentToolAction; acti
     return {
       action: { type: "download_files", fileIds: itemIds },
       actionName: "download_files",
-      message: `Allow DocVault Agent to download ${itemIds.length} file${itemIds.length === 1 ? "" : "s"} to this device?`,
+      message: `Allow Stargate Agent to download ${itemIds.length} file${itemIds.length === 1 ? "" : "s"} to this device?`,
     };
   }
 
@@ -298,7 +298,7 @@ function buildAction(request: AgentChatRequest): { action: AgentToolAction; acti
     return {
       action: { type: "request_workspace_access", ownerCode },
       actionName: "request_workspace_access",
-      message: `Allow DocVault Agent to request workspace access from ${ownerCode}?`,
+      message: `Allow Stargate Agent to request workspace access from ${ownerCode}?`,
     };
   }
 
@@ -308,7 +308,7 @@ function buildAction(request: AgentChatRequest): { action: AgentToolAction; acti
     return {
       action: { type: "set_visibility", itemIds, visibility },
       actionName: "set_visibility",
-      message: `Allow DocVault Agent to set ${itemIds.length} item${itemIds.length === 1 ? "" : "s"} to ${visibility}?`,
+      message: `Allow Stargate Agent to set ${itemIds.length} item${itemIds.length === 1 ? "" : "s"} to ${visibility}?`,
     };
   }
 
@@ -318,7 +318,7 @@ function buildAction(request: AgentChatRequest): { action: AgentToolAction; acti
     return {
       action: { type: "move_items", itemIds, targetFolderId: targetId },
       actionName: "move_items",
-      message: `Allow DocVault Agent to move ${itemIds.length} item${itemIds.length === 1 ? "" : "s"} ${targetId ? "to the matched folder" : "to the workspace root"}?`,
+      message: `Allow Stargate Agent to move ${itemIds.length} item${itemIds.length === 1 ? "" : "s"} ${targetId ? "to the matched folder" : "to the workspace root"}?`,
     };
   }
 
@@ -328,7 +328,7 @@ function buildAction(request: AgentChatRequest): { action: AgentToolAction; acti
     return {
       action: { type: "rename_item", itemId: itemIds[0], name },
       actionName: "rename_item",
-      message: `Allow DocVault Agent to rename the selected item to "${name}"?`,
+      message: `Allow Stargate Agent to rename the selected item to "${name}"?`,
     };
   }
 
@@ -369,9 +369,9 @@ export async function chat(request: AgentChatRequest): Promise<AgentChatResponse
     : "general_chat";
 
   const systemPrompt = [
-    "You are DocVault Agent.",
+    "You are Stargate Agent.",
     currentDateContext(),
-    "You can use DocVault tools through the app runtime. The selected tool for this turn is:",
+    "You can use Stargate tools through the app runtime. The selected tool for this turn is:",
     `${toolDecision.tool}${toolDecision.reason ? ` (${toolDecision.reason})` : ""}.`,
     "Answer normal questions directly.",
     "If search results are provided, use them to answer document search questions.",

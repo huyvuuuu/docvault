@@ -51,7 +51,7 @@ export function createAgentApp() {
       const url = new URL(request.url ?? "/", "http://localhost");
 
       if (request.method === "GET" && url.pathname === "/health") {
-        sendJson(response, 200, { message: "DocVault Agent is running." });
+        sendJson(response, 200, { message: "Stargate Agent is running." });
         return;
       }
 

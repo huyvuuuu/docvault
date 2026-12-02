@@ -82,7 +82,7 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
       const stillLinked = list.some((remote) => remote.deviceId === deviceRef.current.id && remote.folderId === link.folderId);
       if (!stillLinked) {
         await removeLocal(link.id);
-        latest.current.notify(`"${link.name}" is no longer synced on this computer. It was removed from DocVault.`, true);
+        latest.current.notify(`"${link.name}" is no longer synced on this computer. It was removed from Stargate.`, true);
       }
     }
   }, [removeLocal]);
@@ -233,7 +233,7 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
       for (const existing of [...stored.current]) {
         const same = existing.name.toLowerCase() === handle.name.toLowerCase() || (await existing.handle.isSameEntry(handle));
         if (!same) continue;
-        // A link that already failed (for example its folder was deleted in DocVault) is replaced by the new choice.
+        // A link that already failed (for example its folder was deleted in Stargate) is replaced by the new choice.
         if (linksRef.current.find((item) => item.id === existing.id)?.status !== "error") {
           notify(`"${existing.name}" is already synced on this computer.`, true);
           return;

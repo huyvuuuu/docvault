@@ -30,7 +30,7 @@ function Sidebar({ compact, onExpand, onCollapse, onLogout, user, inboxCount, in
       aria-label="Main navigation"
     >
       <div className={`mb-3 flex items-center ${compact ? "flex-col gap-2" : "px-1.5"}`}>
-        <Logo size={28} bg="#F6F5F2" />
+        <div className="flex items-center gap-2.5"><Logo size={28} bg="#F6F5F2" />{!compact && <span className="text-[19px] font-semibold leading-none tracking-tight text-[#242424]">Stargate</span>}</div>
         <button
           type="button"
           onClick={compact ? onExpand : onCollapse}

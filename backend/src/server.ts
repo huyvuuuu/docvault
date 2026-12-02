@@ -6,7 +6,7 @@ const port = Number(process.env.PORT ?? 3000);
 dbReady
   .then(() => {
     app.listen(port, () => {
-      console.log(`DocVault backend listening on http://localhost:${port}`);
+      console.log(`Stargate backend listening on http://localhost:${port}`);
     });
   })
   .catch((error: unknown) => {

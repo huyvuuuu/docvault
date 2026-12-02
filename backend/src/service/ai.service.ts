@@ -237,7 +237,7 @@ export async function chatWithAgent(user: AuthUser, input: AiChatRequest): Promi
     : undefined;
 
   const result = {
-    answer: payload.answer ?? "DocVault Agent did not return an answer.",
+    answer: payload.answer ?? "Stargate Agent did not return an answer.",
     conversationId: session.id,
     sources: payload.sources,
     approval,

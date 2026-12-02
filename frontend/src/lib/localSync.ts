@@ -185,7 +185,7 @@ export async function runSync(options: {
   let created = false;
   if (folderId) {
     linked = findFolderById(tree.folders, folderId);
-    if (!linked) throw new Error(`The folder "${linkName}" was removed from DocVault. Stop syncing it, then link the folder again.`);
+    if (!linked) throw new Error(`The folder "${linkName}" was removed from Stargate. Stop syncing it, then link the folder again.`);
   } else {
     // A new link is a new folder, even when a folder with this name already exists (for example one that
     // used to be synced): the new one gets a number after its name.
@@ -196,12 +196,12 @@ export async function runSync(options: {
       headers: { ...headers, "Content-Type": "application/json" },
       body: JSON.stringify({ relativePath: serverName }),
     });
-    if (!response.ok) throw new Error(await readError(response, "Unable to create the folder in DocVault"));
+    if (!response.ok) throw new Error(await readError(response, "Unable to create the folder in Stargate"));
     created = true;
     tree = await loadTree();
     linked = findByName(tree, serverName);
   }
-  if (!linked?.id) throw new Error("Unable to find the linked folder in DocVault.");
+  if (!linked?.id) throw new Error("Unable to find the linked folder in Stargate.");
   onLinked?.(linked.id);
 
   const serverFiles: Record<string, string> = {};

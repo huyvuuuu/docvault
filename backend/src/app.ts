@@ -36,7 +36,7 @@ app.use("/api", apiLimiter);
 app.use("/api/auth/email", emailLimiter);
 
 app.get("/api/health", (_request, response) => {
-  response.json({ message: "DocVault backend is running." });
+  response.json({ message: "Stargate backend is running." });
 });
 
 app.get("/auth/callback", webCallback);

@@ -10,7 +10,7 @@ export async function generateAnswer(messages: LlmMessage[]): Promise<string> {
   if (!openAiKey) {
     const userMessage = [...messages].reverse().find((message) => message.role === "user")?.content ?? "";
     return [
-      "DocVault Agent pipeline is connected.",
+      "Stargate Agent pipeline is connected.",
       "",
       `I received: "${userMessage}"`,
       "",

@@ -27,7 +27,7 @@ export async function chat(request: AgentChatRequest): Promise<AgentChatResponse
   }
 
   const systemPrompt = [
-    "You are DocVault Agent.",
+    "You are Stargate Agent.",
     "Answer normal questions directly.",
     "If the user asks about documents, explain that document search tools will be used when connected.",
     "Do not claim that you searched files unless tool results are provided.",

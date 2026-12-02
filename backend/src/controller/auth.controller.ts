@@ -28,7 +28,7 @@ export function webCallback(request: Request, response: Response): void {
 <html>
   <head>
     <meta charset="utf-8" />
-    <title>Signing in to DocVault</title>
+    <title>Signing in to Stargate</title>
     <script>
       localStorage.setItem("docvault.session", ${JSON.stringify(token)});
       window.location.replace("/workspace");

@@ -203,9 +203,9 @@ function ChatPanel({
         message?: string;
         conversationId?: string;
         sources?: AgentSource[];
-      }>(response, "Unable to contact DocVault AI.");
+      }>(response, "Unable to contact Stargate AI.");
       if (!response.ok) {
-        throw new Error(data.message ?? "DocVault AI is not available yet.");
+        throw new Error(data.message ?? "Stargate AI is not available yet.");
       }
       updateConversationId(data.conversationId ?? conversationId);
       if (data.sources?.length) {
@@ -217,7 +217,7 @@ function ChatPanel({
         {
           id: `assistant-${Date.now()}`,
           role: "assistant",
-          text: data.answer ?? "DocVault AI did not return an answer.",
+          text: data.answer ?? "Stargate AI did not return an answer.",
           sources: data.sources,
         },
       ]);
@@ -227,7 +227,7 @@ function ChatPanel({
         {
           id: `assistant-error-${Date.now()}`,
           role: "assistant",
-          text: error instanceof Error ? error.message : "Unable to contact DocVault AI.",
+          text: error instanceof Error ? error.message : "Unable to contact Stargate AI.",
         },
       ]);
     }

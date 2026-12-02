@@ -34,7 +34,7 @@ export async function sendEmailOtp(emailInput: unknown): Promise<void> {
   if (typeof emailInput !== "string" || !/^\S+@\S+\.\S+$/.test(emailInput.trim())) throw new AuthError(400, "Enter a valid email address.");
   const email = emailInput.trim().toLowerCase(); const code = String(crypto.randomInt(100000, 1000000));
   await saveEmailCode(email, crypto.createHash("sha256").update(code).digest("hex"), new Date(Date.now() + 10 * 60_000).toISOString());
-  const { error } = await resend.emails.send({ from: env.emailFrom, to: [email], subject: "Your DocVault verification code", html: `<p>Your DocVault code is <strong style="font-size:24px;letter-spacing:4px">${code}</strong>.</p><p>It expires in 10 minutes.</p>` });
+  const { error } = await resend.emails.send({ from: env.emailFrom, to: [email], subject: "Your Stargate verification code", html: `<p>Your Stargate code is <strong style="font-size:24px;letter-spacing:4px">${code}</strong>.</p><p>It expires in 10 minutes.</p>` });
   if (error) throw new AuthError(502, "Unable to send verification email.");
 }
 export async function verifyEmailOtp(emailInput: unknown, codeInput: unknown): Promise<AuthUser> {

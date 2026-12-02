@@ -1,4 +1,4 @@
-// File System Access API: the parts DocVault uses that are not in lib.dom yet.
+// File System Access API: the parts Stargate uses that are not in lib.dom yet.
 export {};
 
 type PermissionMode = { mode?: "read" | "readwrite" };
