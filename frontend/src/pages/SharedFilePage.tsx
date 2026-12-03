@@ -33,7 +33,7 @@ function SharedFilePage() {
       .catch((error: Error & { body?: Partial<Problem> }) => setProblem({ reason: error.body?.reason ?? "missing", message: error.message, ownerName: error.body?.ownerName }));
   }, [linkToken, session, loading]);
 
-  const signIn = () => { localStorage.setItem(returnToKey, `/s/${linkToken}`); navigate("/"); };
+  const signIn = () => { localStorage.setItem(returnToKey, `/s/${linkToken}`); navigate("/login"); };
   const ownerName = info?.ownerName ?? problem?.ownerName;
 
   return (
@@ -67,7 +67,7 @@ function SharedFilePage() {
           )}
           {user ? null : (
             <div className="shrink-0 border-t border-gray-200 bg-white px-6 py-3 text-center text-sm text-gray-600">
-              Keep your own files in one place. <button type="button" onClick={() => navigate("/")} className="font-medium text-blue-600 hover:text-blue-700">Create a free Stargate account</button>
+              Keep your own files in one place. <button type="button" onClick={() => navigate("/login")} className="font-medium text-blue-600 hover:text-blue-700">Create a free Stargate account</button>
             </div>
           )}
         </div>

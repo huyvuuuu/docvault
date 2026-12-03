@@ -1,0 +1,107 @@
+/* Landing page: the moving pieces. Everything else is Tailwind in LandingPage.tsx. */
+
+/* In the components layer so Tailwind utilities such as `hidden` still win. */
+@layer components {
+.lp-nav-item { white-space: nowrap; height: 36px; padding: 0 12px; border-radius: 8px; display: flex; align-items: center; gap: 4px; font-size: 15px; color: #1f2328; }
+.lp-nav-item:hover { background: #ebe9e3; }
+}
+.lp-dd { position: relative; }
+.lp-dd-menu { display: none; position: absolute; top: 42px; left: 0; width: 300px; padding: 8px; background: #fff; border: 1px solid #e5e3dd; border-radius: 14px; box-shadow: 0 16px 40px rgba(17, 24, 39, 0.12); z-index: 20; }
+.lp-dd:hover .lp-dd-menu, .lp-dd:focus-within .lp-dd-menu { display: block; }
+
+/* Headline: the last word changes only while the headline is hovered. */
+.lp-rot { display: inline-block; height: 1.3em; overflow: hidden; vertical-align: bottom; margin-bottom: -0.11em; text-align: left; }
+.lp-rot-words { display: flex; flex-direction: column; line-height: 1.3em; animation: lp-words 10s cubic-bezier(0.7, 0, 0.3, 1) infinite paused; }
+.lp-hero-h:hover .lp-rot-words { animation-play-state: running; }
+@keyframes lp-words {
+  0%, 18% { transform: translateY(0); }
+  20%, 38% { transform: translateY(-1.3em); }
+  40%, 58% { transform: translateY(-2.6em); }
+  60%, 78% { transform: translateY(-3.9em); }
+  80%, 98% { transform: translateY(-5.2em); }
+  100% { transform: translateY(-6.5em); }
+}
+
+@keyframes lp-up { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+.lp-up { animation: lp-up 0.8s ease both; }
+
+@keyframes lp-fill { 0% { width: 4%; } 70%, 100% { width: 100%; } }
+.lp-fill { animation: lp-fill 4s ease-in-out infinite; }
+@keyframes lp-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+.lp-blink { animation: lp-blink 1.6s ease-in-out infinite; }
+@keyframes lp-type { 0% { width: 0; } 45%, 85% { width: 15.5ch; } 100% { width: 0; } }
+.lp-type { display: inline-block; overflow: hidden; white-space: nowrap; border-right: 2px solid #111827; animation: lp-type 6s steps(16) infinite; }
+@keyframes lp-spin { to { transform: rotate(360deg); } }
+.lp-spin { display: inline-block; animation: lp-spin 1.2s linear infinite; }
+@keyframes lp-float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+.lp-float { animation: lp-float 4s ease-in-out infinite; }
+@keyframes lp-toast { 0%, 10% { opacity: 0; transform: translateY(10px); } 18%, 80% { opacity: 1; transform: none; } 90%, 100% { opacity: 0; transform: translateY(10px); } }
+.lp-toast { animation: lp-toast 5s ease infinite; }
+@keyframes lp-flow { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+.lp-flow { stroke-dasharray: 4 4; animation: lp-flow 1s linear infinite; }
+@keyframes lp-chat { 0%, 12% { opacity: 0; transform: translateY(8px); } 20%, 90% { opacity: 1; transform: none; } 100% { opacity: 0; } }
+.lp-chat1 { animation: lp-chat 8s ease infinite; }
+.lp-chat2 { animation: lp-chat 8s ease infinite 1.4s; opacity: 0; }
+
+/* Files travelling between the computer and Stargate. */
+.lp-fly-r, .lp-fly-l { opacity: 0; }
+.lp-fly-r { animation: lp-fly-r 4.5s linear infinite; }
+.lp-fly-l { animation: lp-fly-l 4.5s linear infinite; }
+@keyframes lp-fly-r { 0% { transform: translateX(-6px); opacity: 0; } 12%, 85% { opacity: 1; } 100% { transform: translateX(150px); opacity: 0; } }
+@keyframes lp-fly-l { 0% { transform: translateX(150px); opacity: 0; } 12%, 85% { opacity: 1; } 100% { transform: translateX(-6px); opacity: 0; } }
+
+/* Team calendar chips, same colours as the app. */
+.lp-c-doc { background: #ccfbf1; color: #134e4a; }
+.lp-c-note { background: #fef3c7; color: #78350f; }
+.lp-c-task { background: #ede9fe; color: #4c1d95; }
+.lp-cell { height: 76px; border-right: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; padding: 5px; font-size: 11px; background: #fff; overflow: hidden; }
+.lp-chip { display: block; margin-top: 4px; padding: 2px 5px; border-radius: 5px; font-size: 10.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* Hero demo: a cursor walks My files → team calendar → day 10 → shared archive → back, every 16 seconds. */
+.lp-view { position: absolute; left: 236px; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: #fff; }
+.lp-v1 { animation: lp-v1 16s infinite; }
+.lp-v2 { animation: lp-v2 16s infinite; }
+.lp-v3 { animation: lp-v3 16s infinite; }
+@keyframes lp-v1 { 0%, 31% { opacity: 1; visibility: visible; } 33%, 97% { opacity: 0; visibility: hidden; } 99%, 100% { opacity: 1; visibility: visible; } }
+@keyframes lp-v2 { 0%, 31% { opacity: 0; visibility: hidden; } 33%, 63% { opacity: 1; visibility: visible; } 65%, 100% { opacity: 0; visibility: hidden; } }
+@keyframes lp-v3 { 0%, 63% { opacity: 0; visibility: hidden; } 65%, 97% { opacity: 1; visibility: visible; } 99%, 100% { opacity: 0; visibility: hidden; } }
+.lp-act-files { animation: lp-act-a 16s infinite; }
+.lp-act-team { animation: lp-act-b 16s infinite; }
+@keyframes lp-act-a { 0%, 31% { background: #e9e7e0; color: #111827; font-weight: 600; } 33%, 97% { background: transparent; color: #4b5563; font-weight: 400; } 99%, 100% { background: #e9e7e0; color: #111827; font-weight: 600; } }
+@keyframes lp-act-b { 0%, 31% { background: transparent; color: #4b5563; font-weight: 400; } 33%, 97% { background: #e9e7e0; color: #111827; font-weight: 600; } 99%, 100% { background: transparent; color: #4b5563; font-weight: 400; } }
+.lp-sel3 { animation: lp-sel3 16s infinite; }
+.lp-sel10 { animation: lp-sel10 16s infinite; }
+@keyframes lp-sel3 { 0%, 45% { background: #eff6ff; box-shadow: inset 0 0 0 2px #2563eb; } 47%, 100% { background: #fff; box-shadow: none; } }
+@keyframes lp-sel10 { 0%, 45% { background: #fff; box-shadow: none; } 47%, 100% { background: #eff6ff; box-shadow: inset 0 0 0 2px #2563eb; } }
+.lp-pane3 { animation: lp-pane3 16s infinite; }
+.lp-pane10 { animation: lp-pane10 16s infinite; }
+@keyframes lp-pane3 { 0%, 45% { opacity: 1; } 47%, 100% { opacity: 0; } }
+@keyframes lp-pane10 { 0%, 45% { opacity: 0; transform: translateY(6px); } 48%, 100% { opacity: 1; transform: none; } }
+.lp-hov { animation: lp-hov 16s infinite; }
+@keyframes lp-hov { 0%, 70% { background: #fff; } 72%, 92% { background: #f9fafb; } 94%, 100% { background: #fff; } }
+.lp-cursor { position: absolute; left: 0; top: 0; z-index: 10; pointer-events: none; animation: lp-cur 16s infinite; }
+@keyframes lp-cur {
+  0% { transform: translate(60px, 72px); }
+  6%, 24% { transform: translate(470px, 155px); }
+  31%, 40% { transform: translate(80px, 375px); }
+  45%, 56% { transform: translate(565px, 272px); }
+  62%, 65.5% { transform: translate(380px, 86px); }
+  72%, 90% { transform: translate(640px, 262px); }
+  97% { transform: translate(64px, 72px); }
+  100% { transform: translate(60px, 72px); }
+}
+.lp-clk { position: absolute; left: -14px; top: -14px; width: 30px; height: 30px; border-radius: 99px; background: #2563eb; opacity: 0; animation: lp-clk 16s infinite; }
+@keyframes lp-clk {
+  0%, 31.5% { opacity: 0; transform: scale(0.3); } 32.5% { opacity: 0.45; transform: scale(1); } 35% { opacity: 0; transform: scale(1.5); }
+  35.1%, 45% { opacity: 0; transform: scale(0.3); } 46% { opacity: 0.45; transform: scale(1); } 48.5% { opacity: 0; transform: scale(1.5); }
+  48.6%, 63.5% { opacity: 0; transform: scale(0.3); } 64.5% { opacity: 0.45; transform: scale(1); } 67% { opacity: 0; transform: scale(1.5); }
+  67.1%, 97% { opacity: 0; transform: scale(0.3); } 98% { opacity: 0.45; transform: scale(1); } 100% { opacity: 0; transform: scale(1.5); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-root *, .lp-root *::before, .lp-root *::after { animation-duration: 0.001s !important; animation-iteration-count: 1 !important; }
+  .lp-v2, .lp-v3, .lp-cursor { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-chat1, .lp-chat2 { animation: none !important; opacity: 1; }
+}

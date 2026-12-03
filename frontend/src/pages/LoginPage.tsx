@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { apiFetch, apiUrl } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
 import { demoToken, demoUser, isDemo } from "../lib/demo";
@@ -34,7 +34,7 @@ function LoginPage() {
   return (
     <main className="flex min-h-screen flex-col items-center bg-white px-6 pt-18 pb-10 text-gray-900">
       <section className="flex w-full max-w-90 flex-col">
-        <Logo size={44} className="self-center" />
+        <Link to="/" aria-label="Stargate home" className="self-center"><Logo size={44} /></Link>
 
         <h1 className="mt-7 text-center text-[22px] font-bold leading-[1.3] tracking-[-0.01em]">
           <span className="text-gray-900">Không gian làm việc của bạn.</span><br />

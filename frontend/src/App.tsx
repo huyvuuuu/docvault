@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { useAuth } from "./context/AuthContext";
 import { AuthProvider } from "./context/AuthContext";
 import LoginPage from "./pages/LoginPage";
+import LandingPage from "./pages/LandingPage";
 import VerifyPage from "./pages/VerifyPage";
 import WorkspacePage from "./pages/WorkspacePage";
 import AssistantView from "./pages/workspace/AssistantView";
@@ -21,7 +22,8 @@ function App() {
     <AuthProvider>
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<LoginPage />} />
+          <Route path="/" element={<LandingRoute />} />
+          <Route path="/login" element={<LoginPage />} />
           <Route path="/verify" element={<VerifyPage />} />
           <Route path="/auth/callback" element={<GoogleCallback />} />
           <Route path="/join/:token" element={<JoinTeamPage />} />
@@ -47,7 +49,9 @@ function App() {
   );
 }
 
-function ProtectedWorkspace() { const { user, loading } = useAuth(); if (loading) return null; return user ? <WorkspacePage /> : <Navigate to="/" replace />; }
+function ProtectedWorkspace() { const { user, loading } = useAuth(); if (loading) return null; return user ? <WorkspacePage /> : <Navigate to="/login" replace />; }
+// Signed-in people skip the landing page.
+function LandingRoute() { const { user, loading } = useAuth(); if (loading) return null; return user ? <Navigate to="/workspace" replace /> : <LandingPage />; }
 function GoogleCallback() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
@@ -58,7 +62,7 @@ function GoogleCallback() {
     const token = params.get("token");
     if (!token) {
       setError("Missing Google sign-in token.");
-      window.setTimeout(() => navigate("/", { replace: true }), 1200);
+      window.setTimeout(() => navigate("/login", { replace: true }), 1200);
       return;
     }
 
@@ -66,7 +70,7 @@ function GoogleCallback() {
       .then(() => navigate("/workspace", { replace: true }))
       .catch(() => {
         setError("Google sign-in failed. Please try again.");
-        window.setTimeout(() => navigate("/", { replace: true }), 1600);
+        window.setTimeout(() => navigate("/login", { replace: true }), 1600);
       });
   }, [completeLogin, navigate, params]);
 

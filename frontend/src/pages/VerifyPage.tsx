@@ -65,7 +65,7 @@ function VerifyPage() {
           Verify
         </button>
         {error ? <p className="mb-3 text-xs text-red-600">{error}</p> : null}
-        <Link to="/" className="text-sm text-gray-500 hover:text-gray-900">
+        <Link to="/login" className="text-sm text-gray-500 hover:text-gray-900">
           ← Back to sign in
         </Link>
       </section>

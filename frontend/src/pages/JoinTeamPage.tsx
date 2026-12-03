@@ -31,7 +31,7 @@ function JoinTeamPage() {
     } catch (joinError) { setError(joinError instanceof Error ? joinError.message : "Unable to join."); setJoining(false); }
   };
 
-  const signInFirst = () => { localStorage.setItem(pendingJoinKey, inviteToken); navigate("/"); };
+  const signInFirst = () => { localStorage.setItem(pendingJoinKey, inviteToken); navigate("/login"); };
 
   return (
     <main className="flex min-h-screen flex-col bg-[#f6f5f2] text-gray-900">
