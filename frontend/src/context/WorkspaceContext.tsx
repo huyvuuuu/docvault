@@ -5,6 +5,7 @@ import type { useMultiSelect } from "../hooks/useMultiSelect";
 import type { useTrash } from "../hooks/useTrash";
 import type { AccessibleWorkspace, SharedMember, useWorkspaceAccess } from "../hooks/useWorkspaceAccess";
 import type { User } from "../types/user";
+import type { DocFile } from "../types/file";
 
 export type WorkspaceContextValue = {
   token: string | null;
@@ -24,6 +25,7 @@ export type WorkspaceContextValue = {
   refreshIncomingRequestCount: () => Promise<void>;
   notify: (message: string, danger?: boolean) => void;
   openSend: (itemIds: string[]) => void;
+  openShare: (file: DocFile) => void;
   openSyncDetails: (folderId: string) => void;
   leaveWorkspace: (workspaceId: string) => Promise<void>;
   changeMemberPermission: (member: SharedMember) => Promise<void>;

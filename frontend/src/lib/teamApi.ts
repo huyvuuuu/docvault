@@ -24,6 +24,8 @@ export type InvitePreview = { id: string; name: string; ownerName: string; membe
 
 // Where a sign-in should come back to when someone opened an invite link before signing in.
 export const pendingJoinKey = "stargate.pendingJoin";
+// Any other page to return to after signing in, such as an opened share link.
+export const returnToKey = "stargate.returnTo";
 
 // Tells the sidebar to reload its team list.
 export const teamsChanged = () => window.dispatchEvent(new Event("stargate:teams-changed"));

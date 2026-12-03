@@ -17,6 +17,7 @@ type TreeFile = {
   date: string;
   visibility: "public" | "private";
   sortOrder: number;
+  linkOn?: boolean;
 };
 
 type TreeFolder = {
@@ -237,6 +238,7 @@ function toTreeFile(file: FileRecord): TreeFile {
     date: formatDate(file.created_at),
     visibility: file.visibility,
     sortOrder: file.sort_order,
+    ...(file.link_on ? { linkOn: true } : {}),
   };
 }
 

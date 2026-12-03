@@ -10,6 +10,8 @@ export type DocFile = {
   date: string;
   visibility: Visibility;
   sortOrder: number;
+  /** The file has a share link anyone can open right now. */
+  linkOn?: boolean;
 };
 
 export type Folder = {

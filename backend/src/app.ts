@@ -16,6 +16,7 @@ import transferRouter from "./route/transfer.route";
 import aiRouter from "./route/ai.route";
 import syncRouter from "./route/sync.route";
 import teamRouter from "./route/team.route";
+import fileLinkRouter from "./route/file-link.route";
 
 const app = express();
 
@@ -48,6 +49,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/ai", aiRouter);
 app.use("/api/sync", syncRouter);
 app.use("/api/teams", teamRouter);
+app.use("/api/links", fileLinkRouter);
 app.use("/api/workspaces", workspaceRouter);
 app.use("/api/workspaces", transferRouter);
 

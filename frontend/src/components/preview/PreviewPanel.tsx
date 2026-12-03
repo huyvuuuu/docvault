@@ -140,11 +140,12 @@ function FilePreview({ file, zoom, setZoom }: { file: DocFile; zoom: number; set
   );
 }
 
-function PreviewContent({ file, zoom }: { file: DocFile; zoom: number }) {
-  const token = localStorage.getItem("docvault.session") ?? "";
-  const authHeaders = apiHeaders({ Authorization: `Bearer ${token}` });
-  const source = apiUrl(`/api/workspaces/files/${file.id}/content?token=${encodeURIComponent(token)}`);
-  const previewSource = apiUrl(`/api/workspaces/files/${file.id}/preview?token=${encodeURIComponent(token)}`);
+// `sources` lets a page outside the workspace (an opened share link) show the same previews from its own URLs.
+export function PreviewContent({ file, zoom, sources }: { file: Pick<DocFile, "id" | "name" | "type">; zoom: number; sources?: { content: string; preview: string } }) {
+  const token = sources ? "" : localStorage.getItem("docvault.session") ?? "";
+  const authHeaders = apiHeaders(token ? { Authorization: `Bearer ${token}` } : {});
+  const source = sources?.content ?? apiUrl(`/api/workspaces/files/${file.id}/content?token=${encodeURIComponent(token)}`);
+  const previewSource = sources?.preview ?? apiUrl(`/api/workspaces/files/${file.id}/preview?token=${encodeURIComponent(token)}`);
   const [text, setText] = useState("");
   useEffect(() => { if (file.type === "md") void fetch(source, { headers: authHeaders }).then((response) => response.text()).then(setText).catch(() => setText("Unable to read file.")); }, [file.type, source, token]);
   const frameStyle = { width: `${760 * (zoom / 100)}px`, height: `${860 * (zoom / 100)}px` };
@@ -163,7 +164,7 @@ function ImagePreview({ fileName, source, token, zoom }: { fileName: string; sou
     let objectUrl: string | null = null;
     setImageUrl(null);
     setError(null);
-    void fetch(source, { headers: apiHeaders({ Authorization: `Bearer ${token}` }) }).then(async (response) => {
+    void fetch(source, { headers: apiHeaders(token ? { Authorization: `Bearer ${token}` } : {}) }).then(async (response) => {
       if (!response.ok) throw new Error("Unable to read image.");
       objectUrl = URL.createObjectURL(await response.blob());
       setImageUrl(objectUrl);

@@ -11,8 +11,9 @@ import { apiFetch } from "../lib/api";
 import { isDemo } from "../lib/demo";
 import { defaultDeviceName, describeBrowser } from "../lib/device";
 import { cleanSendItemIds, getSendItems } from "../lib/sendItems";
-import { pendingJoinKey, teamRequest, teamsChanged, type TeamSummary } from "../lib/teamApi";
-import type { Folder } from "../types/file";
+import { pendingJoinKey, returnToKey, teamRequest, teamsChanged, type TeamSummary } from "../lib/teamApi";
+import type { DocFile, Folder } from "../types/file";
+import ShareDialog from "../components/share/ShareDialog";
 import Sidebar from "../components/layout/Sidebar";
 import ActivityTray from "../components/common/ActivityTray";
 import SendPanel from "../components/panels/SendPanel";
@@ -41,6 +42,7 @@ function WorkspacePage() {
   const [inboxCount, setInboxCount] = useState(0);
   const [incomingRequestCount, setIncomingRequestCount] = useState(0);
   const [syncDetailsFolderId, setSyncDetailsFolderId] = useState<string | null>(null);
+  const [shareFile, setShareFile] = useState<DocFile | null>(null);
 
   const ownWorkspaceId = user?.workspaceId ?? "";
   const activeWorkspaceId = sharedMatch?.params.workspaceId ?? ownWorkspaceId;
@@ -94,7 +96,9 @@ function WorkspacePage() {
   // An invite link opened before signing in comes back here once the sign-in is done.
   useEffect(() => {
     const pending = localStorage.getItem(pendingJoinKey);
-    if (pending) { localStorage.removeItem(pendingJoinKey); navigate(`/join/${pending}`, { replace: true }); }
+    if (pending) { localStorage.removeItem(pendingJoinKey); navigate(`/join/${pending}`, { replace: true }); return; }
+    const returnTo = localStorage.getItem(returnToKey);
+    if (returnTo?.startsWith("/s/")) { localStorage.removeItem(returnToKey); navigate(returnTo, { replace: true }); }
   }, [navigate]);
   const createTeam = async () => {
     if (isDemo) return;
@@ -172,7 +176,7 @@ function WorkspacePage() {
     <WorkspaceProvider
       value={{
         token, user, activeWorkspaceId, sharedAccess, fileTree, multiSelect, trash, workspaceAccess, localSync,
-        inboxCount, incomingRequestCount, refreshInboxCount, refreshIncomingRequestCount, notify, openSend,
+        inboxCount, incomingRequestCount, refreshInboxCount, refreshIncomingRequestCount, notify, openSend, openShare: (file) => { if (!isDemo) setShareFile(file); },
         openSyncDetails: setSyncDetailsFolderId, leaveWorkspace, changeMemberPermission, revokeMemberAccess,
       }}
     >
@@ -195,6 +199,8 @@ function WorkspacePage() {
         {notice ? <div className={`absolute bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-lg px-4 py-2 text-xs font-medium text-white shadow-lg ${notice.danger ? "bg-red-600" : "bg-gray-900"}`}>{notice.message}</div> : null}
 
         <ActivityTray />
+
+        {shareFile ? <ShareDialog file={shareFile} onClose={() => setShareFile(null)} /> : null}
 
         {sendOpen ? (
           <div className="fixed inset-0 z-40 grid place-items-center bg-gray-900/40 p-4" onClick={() => setSendOpen(false)}>

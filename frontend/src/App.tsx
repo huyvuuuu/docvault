@@ -14,6 +14,7 @@ import SharedView from "./pages/workspace/SharedView";
 import TrashView from "./pages/workspace/TrashView";
 import TeamView from "./pages/workspace/TeamView";
 import JoinTeamPage from "./pages/JoinTeamPage";
+import SharedFilePage from "./pages/SharedFilePage";
 
 function App() {
   return (
@@ -24,6 +25,7 @@ function App() {
           <Route path="/verify" element={<VerifyPage />} />
           <Route path="/auth/callback" element={<GoogleCallback />} />
           <Route path="/join/:token" element={<JoinTeamPage />} />
+          <Route path="/s/:token" element={<SharedFilePage />} />
           <Route path="/workspace" element={<ProtectedWorkspace />}>
             <Route index element={<FilesView />} />
             <Route path="search" element={<SearchView />} />

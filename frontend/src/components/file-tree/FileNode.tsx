@@ -3,6 +3,7 @@ import { visibilityIcon } from "../../lib/constants";
 import FileTypeIcon from "../common/FileTypeIcon";
 import { useIsPending } from "../../lib/activity";
 import type { DocFile, Visibility } from "../../types/file";
+import { useWorkspace } from "../../context/WorkspaceContext";
 
 type FileNodeProps = {
   file: DocFile; indent?: number; selected: boolean; flash: boolean; checked: boolean; pinned: boolean; searchQuery: string; readOnly?: boolean;
@@ -20,6 +21,7 @@ function FileNode({ file, indent = 0, selected, flash, checked, pinned, searchQu
   const [draftName, setDraftName] = useState(file.name);
   const [dropPlacement, setDropPlacement] = useState<"top" | "bottom" | null>(null);
   const pending = useIsPending(file.id);
+  const { openShare } = useWorkspace();
 
   const saveName = async () => {
     const name = draftName.trim();
@@ -37,20 +39,22 @@ function FileNode({ file, indent = 0, selected, flash, checked, pinned, searchQu
       <FileTypeIcon type={file.type} size={18} />
       {editing ? <input autoFocus value={draftName} onFocus={(event) => event.currentTarget.select()} onClick={(event) => event.stopPropagation()} onChange={(event) => setDraftName(event.target.value)} onBlur={() => void saveName()} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { setDraftName(file.name); onFinishEditing(); } }} className="h-5 min-w-0 flex-1 border border-blue-500 bg-white px-1 text-xs text-gray-900 outline-none" aria-label="File name" /> : <span className="min-w-0 flex-1 truncate text-gray-900"><Highlight text={file.name} query={searchQuery} /></span>}
       {pending ? <i className="ti ti-loader-2 animate-spin text-sm text-blue-500" aria-label="Working" /> : null}
+      {file.linkOn ? <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-green-50 px-1.5 py-0.5 text-[10px] font-medium text-green-700 group-hover:hidden" title="Anyone with the link can open this file"><i className="ti ti-link text-[11px]" />Link on</span> : null}
       <span className="text-[10px] text-gray-400 opacity-70 group-hover:hidden">{file.date}</span>
       <i className={`ti ${visibilityIcon[file.visibility]} text-[10px] text-gray-400 opacity-50 group-hover:hidden`} />
       {!readOnly ? <button type="button" data-menu-trigger onClick={(event) => { event.stopPropagation(); onOpenActionMenu(menuOpen ? null : menuId); }} className={`${menuOpen ? "grid" : "hidden"} h-6 w-6 shrink-0 place-items-center rounded-md text-gray-400 hover:bg-gray-100 hover:text-gray-700 group-hover:grid`} aria-label={`Open actions for ${file.name}`} title="More"><i className="ti ti-dots text-sm" /></button> : null}
-      {!readOnly && menuOpen ? <FileActionsMenu file={file} pinned={pinned} onTogglePinned={() => { onTogglePinned(file.id); onOpenActionMenu(null); }} onRename={() => { onStartRename(); onOpenActionMenu(null); }} onDownload={() => { onDownload(); onOpenActionMenu(null); }} onSend={() => { onSend(); onOpenActionMenu(null); }} onDelete={() => { onDelete(); onOpenActionMenu(null); }} onSetVisibility={(visibility) => { void onSetVisibility(file.id, visibility); onOpenActionMenu(null); }} /> : null}
+      {!readOnly && menuOpen ? <FileActionsMenu file={file} pinned={pinned} onTogglePinned={() => { onTogglePinned(file.id); onOpenActionMenu(null); }} onRename={() => { onStartRename(); onOpenActionMenu(null); }} onDownload={() => { onDownload(); onOpenActionMenu(null); }} onSend={() => { onSend(); onOpenActionMenu(null); }} onShare={() => { openShare(file); onOpenActionMenu(null); }} onDelete={() => { onDelete(); onOpenActionMenu(null); }} onSetVisibility={(visibility) => { void onSetVisibility(file.id, visibility); onOpenActionMenu(null); }} /> : null}
     </div>
   );
 }
 
-function FileActionsMenu({ file, pinned, onTogglePinned, onRename, onDownload, onSend, onDelete, onSetVisibility }: { file: DocFile; pinned: boolean; onTogglePinned: () => void; onRename: () => void; onDownload: () => void; onSend: () => void; onDelete: () => void; onSetVisibility: (visibility: Visibility) => void }) {
+function FileActionsMenu({ file, pinned, onTogglePinned, onRename, onDownload, onSend, onShare, onDelete, onSetVisibility }: { file: DocFile; pinned: boolean; onTogglePinned: () => void; onRename: () => void; onDownload: () => void; onSend: () => void; onShare: () => void; onDelete: () => void; onSetVisibility: (visibility: Visibility) => void }) {
   return <div data-action-menu className="absolute right-2 top-7 z-30 w-40 rounded-lg border border-gray-200 bg-white p-1.5 text-[11px] shadow-lg" onClick={(event) => event.stopPropagation()}>
     <MenuButton icon="ti-pin" label={pinned ? "Unpin" : "Pin"} unpin={pinned} onClick={onTogglePinned} />
     <MenuButton icon="ti-pencil" label="Rename" onClick={onRename} />
     <MenuButton icon="ti-download" label="Download" onClick={onDownload} />
     <MenuButton icon="ti-send" label="Send" onClick={onSend} />
+    <MenuButton icon="ti-link" label="Share link" onClick={onShare} />
     <div className="my-1 h-px bg-gray-100" />
     <MenuButton icon="ti-world" label="Public" active={file.visibility === "public"} onClick={() => onSetVisibility("public")} />
     <MenuButton icon="ti-lock" label="Private" active={file.visibility === "private"} onClick={() => onSetVisibility("private")} />

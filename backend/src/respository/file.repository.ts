@@ -2,7 +2,10 @@ import { db } from "../db/database";
 import type { CreateFileInput, FileRecord } from "../types/file";
 
 const findFilesByWorkspaceStatement = db.prepare(`
-  SELECT * FROM files
+  SELECT files.*, EXISTS (
+    SELECT 1 FROM file_links l WHERE l.file_id = files.id AND l.access = 'anyone' AND (l.expires_at IS NULL OR l.expires_at > now())
+  ) AS link_on
+  FROM files
   WHERE workspace_id = ? AND deleted_at IS NULL
   ORDER BY
     CASE file_type

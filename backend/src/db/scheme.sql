@@ -287,3 +287,15 @@ CREATE TABLE IF NOT EXISTS team_events (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS team_events_team_day_idx ON team_events(team_id, day);
+
+-- One share link per file. "anyone" opens without signing in; "restricted" needs workspace access.
+CREATE TABLE IF NOT EXISTS file_links (
+  file_id TEXT PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+  token TEXT NOT NULL UNIQUE,
+  access TEXT NOT NULL DEFAULT 'restricted' CHECK (access IN ('anyone', 'restricted')),
+  allow_download BOOLEAN NOT NULL DEFAULT TRUE,
+  expires_at TIMESTAMPTZ,
+  open_count INTEGER NOT NULL DEFAULT 0,
+  last_opened_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
