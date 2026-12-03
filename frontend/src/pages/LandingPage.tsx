@@ -69,8 +69,8 @@ function Hero() {
   return (
     <section className="flex flex-col items-center px-5 pt-6.5 text-center">
       <h1 className="lp-up lp-hero-h cursor-default text-[44px] font-extrabold leading-[1.08] tracking-[-0.045em] md:text-[56px] lg:text-[72px]">
-        Nơi tài liệu của<br />
-        cả nhóm cùng được <span className="lp-rot"><span className="lp-rot-words">
+        Nơi tài liệu của nhóm<br />
+        luôn cùng được <span className="lp-rot"><span className="lp-rot-words">
           {["lưu trữ.", "đồng bộ.", "chia sẻ.", "lên lịch.", "tìm thấy.", "lưu trữ."].map((word, index) => <span key={index}>{word}</span>)}
         </span></span>
       </h1>
@@ -186,7 +186,7 @@ function DemoFiles() {
       </div>
       <div className="absolute bottom-4.5 right-4.5 w-80 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg">
         <div className="flex items-start gap-3 px-3 py-2.5">
-          <span className="grid h-7 w-7 place-items-center rounded-lg bg-blue-50 text-blue-600"><Ti name="loader-2" className="lp-spin text-base" /></span>
+          <span className="grid h-7 w-7 place-items-center text-blue-600"><Ti name="loader-2" className="lp-spin text-lg" /></span>
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5"><Ti name="upload" className="text-xs text-gray-400" /><b className="text-xs">Uploading Bao-cao-Q4.pdf</b></div>
             <span className="text-[11px] text-gray-500">3.1 MB of 4.2 MB</span>

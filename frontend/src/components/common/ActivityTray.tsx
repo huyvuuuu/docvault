@@ -51,10 +51,10 @@ function ActivityCard({ activity, now }: { activity: Activity; now: number }) {
   return (
     <div className="pointer-events-auto overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg">
       <div className="flex items-start gap-3 px-3 py-2.5">
-        <span className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg ${
-          activity.status === "error" ? "bg-red-50 text-red-600" : activity.status === "done" ? "bg-green-50 text-green-600" : "bg-blue-50 text-blue-600"
+        <span className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center ${
+          activity.status === "error" ? "text-red-600" : activity.status === "done" ? "text-green-600" : "text-blue-600"
         }`}>
-          <i className={`ti ${activity.status === "running" ? "ti-loader-2 animate-spin" : activity.status === "done" ? "ti-check" : "ti-alert-triangle"} text-base`} />
+          <i className={`ti ${activity.status === "running" ? "ti-loader-2 animate-spin" : activity.status === "done" ? "ti-check" : "ti-alert-triangle"} text-lg`} />
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
