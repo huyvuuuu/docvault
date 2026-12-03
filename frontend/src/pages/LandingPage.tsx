@@ -68,9 +68,9 @@ function TopBar() {
 function Hero() {
   return (
     <section className="flex flex-col items-center px-5 pt-6.5 text-center">
-      <h1 className="lp-up lp-hero-h cursor-default text-[44px] font-extrabold leading-[1.08] tracking-[-0.045em] md:text-[72px]">
-        Nơi tài liệu của cả nhóm<br />
-        cùng được <span className="lp-rot"><span className="lp-rot-words">
+      <h1 className="lp-up lp-hero-h cursor-default text-[44px] font-extrabold leading-[1.08] tracking-[-0.045em] md:text-[56px] lg:text-[72px]">
+        Nơi tài liệu của<br />
+        cả nhóm cùng được <span className="lp-rot"><span className="lp-rot-words">
           {["lưu trữ.", "đồng bộ.", "chia sẻ.", "lên lịch.", "tìm thấy.", "lưu trữ."].map((word, index) => <span key={index}>{word}</span>)}
         </span></span>
       </h1>
