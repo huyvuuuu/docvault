@@ -236,7 +236,6 @@ function ChatPanel({
   const fluid = width === "fluid";
   const centered = fluid && messages.length === 0 && !historyOpen;
   const firstName = user?.name.trim().split(/\s+/)[0] ?? "there";
-  const suggestions = ["Summarize the attached files", "Find contracts that expire this year", "Organize my Projects folder"];
 
   const header = (
       <header className={`flex h-12 shrink-0 items-center px-4 ${fluid ? "" : "border-b border-gray-200 bg-white"}`}>
@@ -337,11 +336,6 @@ function ChatPanel({
         <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-7 px-6 pb-16">
           <h1 className="text-center text-3xl font-medium text-gray-950">Hi {firstName}, what are you looking for?</h1>
           {composer}
-          <div className="flex max-w-3xl flex-wrap justify-center gap-2.5">
-            {suggestions.map((suggestion) => (
-              <button key={suggestion} type="button" onClick={() => setText(suggestion)} className="h-9 rounded-full border border-gray-200 bg-white px-4 text-[13px] text-gray-700 hover:bg-gray-50">{suggestion}</button>
-            ))}
-          </div>
         </div>
       </aside>
     );
