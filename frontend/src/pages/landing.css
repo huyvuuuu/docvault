@@ -12,7 +12,16 @@
 /* Headline: the last word changes only while the headline is hovered. */
 .lp-rot { display: inline-block; height: 1.3em; overflow: hidden; vertical-align: bottom; margin-bottom: -0.11em; text-align: left; }
 .lp-rot-words { display: flex; flex-direction: column; line-height: 1.3em; animation: lp-words 10s cubic-bezier(0.7, 0, 0.3, 1) infinite paused; }
-.lp-hero-h:hover .lp-rot-words { animation-play-state: running; }
+.lp-hero-h:hover .lp-rot-words, .lp-hero-h:hover .lp-rot { animation-play-state: running; }
+.lp-rot { width: var(--w0, auto); animation: lp-rot-width 10s cubic-bezier(0.7, 0, 0.3, 1) infinite paused; }
+@keyframes lp-rot-width {
+  0%, 18% { width: var(--w0); }
+  20%, 38% { width: var(--w1); }
+  40%, 58% { width: var(--w2); }
+  60%, 78% { width: var(--w3); }
+  80%, 98% { width: var(--w4); }
+  100% { width: var(--w5); }
+}
 @keyframes lp-words {
   0%, 18% { transform: translateY(0); }
   20%, 38% { transform: translateY(-1.3em); }

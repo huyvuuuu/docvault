@@ -65,13 +65,28 @@ function TopBar() {
   );
 }
 
+const heroWords = ["lưu trữ.", "đồng bộ.", "chia sẻ.", "lên lịch.", "tìm thấy.", "lưu trữ."];
+
 function Hero() {
+  // The changing word's box takes the width of the word showing, so the second line stays centred under the first.
+  const rotRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const box = rotRef.current;
+    if (!box) return;
+    const measure = () => box.querySelectorAll<HTMLElement>(".lp-rot-words > span").forEach((word, index) => box.style.setProperty(`--w${index}`, `${word.getBoundingClientRect().width}px`));
+    measure();
+    void document.fonts.ready.then(measure);
+    const observer = new ResizeObserver(measure);
+    observer.observe(box.parentElement ?? box);
+    return () => observer.disconnect();
+  }, []);
+
   return (
     <section className="flex flex-col items-center px-5 pt-6.5 text-center">
       <h1 className="lp-up lp-hero-h cursor-default text-[44px] font-extrabold leading-[1.08] tracking-[-0.045em] md:text-[56px] lg:text-[72px]">
         Nơi tài liệu của nhóm<br />
-        luôn cùng được <span className="lp-rot"><span className="lp-rot-words">
-          {["lưu trữ.", "đồng bộ.", "chia sẻ.", "lên lịch.", "tìm thấy.", "lưu trữ."].map((word, index) => <span key={index}>{word}</span>)}
+        luôn cùng được <span ref={rotRef} className="lp-rot"><span className="lp-rot-words">
+          {heroWords.map((word, index) => <span key={index} className="w-max">{word}</span>)}
         </span></span>
       </h1>
       <p className="lp-up mt-3.5 max-w-5xl text-lg text-gray-700 [animation-delay:.15s] md:text-xl">Lưu, xem trước, đồng bộ và chia sẻ mọi tệp ở một nơi, cùng trợ lý AI đọc hiểu tài liệu của bạn.</p>
