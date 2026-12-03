@@ -5,9 +5,12 @@
 .lp-nav-item { white-space: nowrap; height: 36px; padding: 0 12px; border-radius: 8px; display: flex; align-items: center; gap: 4px; font-size: 15px; color: #1f2328; }
 .lp-nav-item:hover { background: #ebe9e3; }
 }
-.lp-dd { position: relative; }
-.lp-dd-menu { display: none; position: absolute; top: 42px; left: 0; width: 300px; padding: 8px; background: #fff; border: 1px solid #e5e3dd; border-radius: 14px; box-shadow: 0 16px 40px rgba(17, 24, 39, 0.12); z-index: 20; }
+/* Dropdowns open as a wide panel under the whole top bar; the padding bridges the gap so the panel stays open. */
+.lp-dd-menu { display: none; position: absolute; top: 50px; left: 40px; right: 40px; padding-top: 8px; z-index: 20; text-align: left; }
 .lp-dd:hover .lp-dd-menu, .lp-dd:focus-within .lp-dd-menu { display: block; }
+.lp-dd:hover .lp-dd-trigger { background: #ebe9e3; }
+.lp-chevron { transition: transform 0.15s; }
+.lp-dd:hover .lp-chevron { transform: rotate(180deg); }
 
 /* Headline: the last word changes only while the headline is hovered. */
 .lp-rot { display: inline-block; height: 1.3em; overflow: hidden; vertical-align: bottom; margin-bottom: -0.11em; text-align: left; }
@@ -66,45 +69,45 @@
 .lp-cell { height: 76px; border-right: 1px solid #e5e7eb; border-bottom: 1px solid #e5e7eb; padding: 5px; font-size: 11px; background: #fff; overflow: hidden; }
 .lp-chip { display: block; margin-top: 4px; padding: 2px 5px; border-radius: 5px; font-size: 10.5px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* Hero demo: a cursor walks My files → team calendar → day 10 → shared archive → back, every 16 seconds. */
+/* Hero demo: a cursor walks My files → team calendar → day 10 → shared archive → back, every 13.6 seconds. */
 .lp-view { position: absolute; left: 236px; top: 0; right: 0; bottom: 0; display: flex; flex-direction: column; background: #fff; }
-.lp-v1 { animation: lp-v1 16s infinite; }
-.lp-v2 { animation: lp-v2 16s infinite; }
-.lp-v3 { animation: lp-v3 16s infinite; }
-@keyframes lp-v1 { 0%, 31% { opacity: 1; visibility: visible; } 33%, 97% { opacity: 0; visibility: hidden; } 99%, 100% { opacity: 1; visibility: visible; } }
-@keyframes lp-v2 { 0%, 31% { opacity: 0; visibility: hidden; } 33%, 63% { opacity: 1; visibility: visible; } 65%, 100% { opacity: 0; visibility: hidden; } }
-@keyframes lp-v3 { 0%, 63% { opacity: 0; visibility: hidden; } 65%, 97% { opacity: 1; visibility: visible; } 99%, 100% { opacity: 0; visibility: hidden; } }
-.lp-act-files { animation: lp-act-a 16s infinite; }
-.lp-act-team { animation: lp-act-b 16s infinite; }
-@keyframes lp-act-a { 0%, 31% { background: #e9e7e0; color: #111827; font-weight: 600; } 33%, 97% { background: transparent; color: #4b5563; font-weight: 400; } 99%, 100% { background: #e9e7e0; color: #111827; font-weight: 600; } }
-@keyframes lp-act-b { 0%, 31% { background: transparent; color: #4b5563; font-weight: 400; } 33%, 97% { background: #e9e7e0; color: #111827; font-weight: 600; } 99%, 100% { background: transparent; color: #4b5563; font-weight: 400; } }
-.lp-sel3 { animation: lp-sel3 16s infinite; }
-.lp-sel10 { animation: lp-sel10 16s infinite; }
-@keyframes lp-sel3 { 0%, 45% { background: #eff6ff; box-shadow: inset 0 0 0 2px #2563eb; } 47%, 100% { background: #fff; box-shadow: none; } }
-@keyframes lp-sel10 { 0%, 45% { background: #fff; box-shadow: none; } 47%, 100% { background: #eff6ff; box-shadow: inset 0 0 0 2px #2563eb; } }
-.lp-pane3 { animation: lp-pane3 16s infinite; }
-.lp-pane10 { animation: lp-pane10 16s infinite; }
-@keyframes lp-pane3 { 0%, 45% { opacity: 1; } 47%, 100% { opacity: 0; } }
-@keyframes lp-pane10 { 0%, 45% { opacity: 0; transform: translateY(6px); } 48%, 100% { opacity: 1; transform: none; } }
-.lp-hov { animation: lp-hov 16s infinite; }
-@keyframes lp-hov { 0%, 70% { background: #fff; } 72%, 92% { background: #f9fafb; } 94%, 100% { background: #fff; } }
-.lp-cursor { position: absolute; left: 0; top: 0; z-index: 10; pointer-events: none; animation: lp-cur 16s infinite; }
+.lp-v1 { animation: lp-v1 13.6s infinite; }
+.lp-v2 { animation: lp-v2 13.6s infinite; }
+.lp-v3 { animation: lp-v3 13.6s infinite; }
+@keyframes lp-v1 { 0%, 18.82% { opacity: 1; visibility: visible; } 21.18%, 96.47% { opacity: 0; visibility: hidden; } 98.82%, 100% { opacity: 1; visibility: visible; } }
+@keyframes lp-v2 { 0%, 18.82% { opacity: 0; visibility: hidden; } 21.18%, 56.47% { opacity: 1; visibility: visible; } 58.82%, 100% { opacity: 0; visibility: hidden; } }
+@keyframes lp-v3 { 0%, 56.47% { opacity: 0; visibility: hidden; } 58.82%, 96.47% { opacity: 1; visibility: visible; } 98.82%, 100% { opacity: 0; visibility: hidden; } }
+.lp-act-files { animation: lp-act-a 13.6s infinite; }
+.lp-act-team { animation: lp-act-b 13.6s infinite; }
+@keyframes lp-act-a { 0%, 18.82% { background: #e9e7e0; color: #111827; font-weight: 600; } 21.18%, 96.47% { background: transparent; color: #4b5563; font-weight: 400; } 98.82%, 100% { background: #e9e7e0; color: #111827; font-weight: 600; } }
+@keyframes lp-act-b { 0%, 18.82% { background: transparent; color: #4b5563; font-weight: 400; } 21.18%, 96.47% { background: #e9e7e0; color: #111827; font-weight: 600; } 98.82%, 100% { background: transparent; color: #4b5563; font-weight: 400; } }
+.lp-sel3 { animation: lp-sel3 13.6s infinite; }
+.lp-sel10 { animation: lp-sel10 13.6s infinite; }
+@keyframes lp-sel3 { 0%, 35.29% { background: #eff6ff; box-shadow: inset 0 0 0 2px #2563eb; } 37.65%, 100% { background: #fff; box-shadow: none; } }
+@keyframes lp-sel10 { 0%, 35.29% { background: #fff; box-shadow: none; } 37.65%, 100% { background: #eff6ff; box-shadow: inset 0 0 0 2px #2563eb; } }
+.lp-pane3 { animation: lp-pane3 13.6s infinite; }
+.lp-pane10 { animation: lp-pane10 13.6s infinite; }
+@keyframes lp-pane3 { 0%, 35.29% { opacity: 1; } 37.65%, 100% { opacity: 0; } }
+@keyframes lp-pane10 { 0%, 35.29% { opacity: 0; transform: translateY(6px); } 38.82%, 100% { opacity: 1; transform: none; } }
+.lp-hov { animation: lp-hov 13.6s infinite; }
+@keyframes lp-hov { 0%, 64.71% { background: #fff; } 67.06%, 90.59% { background: #f9fafb; } 92.94%, 100% { background: #fff; } }
+.lp-cursor { position: absolute; left: 0; top: 0; z-index: 10; pointer-events: none; animation: lp-cur 13.6s infinite; }
 @keyframes lp-cur {
   0% { transform: translate(60px, 72px); }
-  6%, 24% { transform: translate(470px, 155px); }
-  31%, 40% { transform: translate(80px, 375px); }
-  45%, 56% { transform: translate(565px, 272px); }
-  62%, 65.5% { transform: translate(380px, 86px); }
-  72%, 90% { transform: translate(640px, 262px); }
-  97% { transform: translate(64px, 72px); }
+  4.41%, 10.59% { transform: translate(470px, 155px); }
+  18.82%, 29.41% { transform: translate(80px, 375px); }
+  35.29%, 48.24% { transform: translate(565px, 272px); }
+  55.29%, 59.41% { transform: translate(380px, 86px); }
+  67.06%, 88.24% { transform: translate(640px, 262px); }
+  96.47% { transform: translate(64px, 72px); }
   100% { transform: translate(60px, 72px); }
 }
-.lp-clk { position: absolute; left: -14px; top: -14px; width: 30px; height: 30px; border-radius: 99px; background: #2563eb; opacity: 0; animation: lp-clk 16s infinite; }
+.lp-clk { position: absolute; left: -14px; top: -14px; width: 30px; height: 30px; border-radius: 99px; background: #2563eb; opacity: 0; animation: lp-clk 13.6s infinite; }
 @keyframes lp-clk {
-  0%, 31.5% { opacity: 0; transform: scale(0.3); } 32.5% { opacity: 0.45; transform: scale(1); } 35% { opacity: 0; transform: scale(1.5); }
-  35.1%, 45% { opacity: 0; transform: scale(0.3); } 46% { opacity: 0.45; transform: scale(1); } 48.5% { opacity: 0; transform: scale(1.5); }
-  48.6%, 63.5% { opacity: 0; transform: scale(0.3); } 64.5% { opacity: 0.45; transform: scale(1); } 67% { opacity: 0; transform: scale(1.5); }
-  67.1%, 97% { opacity: 0; transform: scale(0.3); } 98% { opacity: 0.45; transform: scale(1); } 100% { opacity: 0; transform: scale(1.5); }
+  0%, 19.41% { opacity: 0; transform: scale(0.3); } 20.59% { opacity: 0.45; transform: scale(1); } 23.53% { opacity: 0; transform: scale(1.5); }
+  23.65%, 35.29% { opacity: 0; transform: scale(0.3); } 36.47% { opacity: 0.45; transform: scale(1); } 39.41% { opacity: 0; transform: scale(1.5); }
+  39.53%, 57.06% { opacity: 0; transform: scale(0.3); } 58.24% { opacity: 0.45; transform: scale(1); } 61.18% { opacity: 0; transform: scale(1.5); }
+  61.29%, 96.47% { opacity: 0; transform: scale(0.3); } 97.65% { opacity: 0.45; transform: scale(1); } 100% { opacity: 0; transform: scale(1.5); }
 }
 
 @media (prefers-reduced-motion: reduce) {

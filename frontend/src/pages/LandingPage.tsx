@@ -27,31 +27,63 @@ function LandingPage() {
   );
 }
 
+type Menu = { columns: { title: string; links: string[]; big?: boolean }[]; news: [string, string]; cta: [string, string] };
+const menus: Record<"product" | "resources", Menu> = {
+  product: {
+    columns: [
+      { title: "Stargate cho", big: true, links: ["Cá nhân", "Nhóm học tập", "Doanh nghiệp nhỏ", "Startup"] },
+      { title: "Tính năng", links: ["Tệp & thư mục", "Xem trước tài liệu", "Tìm trong nội dung", "Đồng bộ máy tính", "Link chia sẻ", "Trợ lý AI"] },
+      { title: "Làm việc nhóm", links: ["Lịch chung", "Kho lưu trữ chung", "Mời bằng link", "Gửi tệp cho nhau"] },
+    ],
+    news: ["Mới: lịch nhóm và kho lưu trữ chung.", "Xem có gì mới"],
+    cta: ["Bắt đầu với", "Stargate miễn phí"],
+  },
+  resources: {
+    columns: [
+      { title: "Học cách dùng", big: true, links: ["Bắt đầu nhanh", "Hướng dẫn chi tiết", "Câu hỏi thường gặp"] },
+      { title: "Khám phá", links: ["Có gì mới", "Câu chuyện người dùng", "Mẫu thư mục", "Blog"] },
+      { title: "Hỗ trợ", links: ["Trung tâm trợ giúp", "Trạng thái hệ thống", "Liên hệ"] },
+    ],
+    news: ["Mới: chia sẻ cả thư mục bằng một link.", "Xem có gì mới"],
+    cta: ["Cần giúp đỡ?", "Ghé trung tâm trợ giúp"],
+  },
+};
+
+// A wide, text-only panel under the top bar, opened by hovering its label.
+function MegaMenu({ label, menu }: { label: string; menu: Menu }) {
+  return (
+    <div className="lp-dd">
+      <Go className="lp-nav-item lp-dd-trigger">{label} <Ti name="chevron-down" className="lp-chevron text-sm" /></Go>
+      <div className="lp-dd-menu">
+        <div className="rounded-2xl border border-[#e5e3dd] bg-white px-6 pt-6 shadow-[0_16px_40px_rgba(17,24,39,0.12)]">
+          <div className="grid grid-cols-3 gap-8 pb-7">
+            {menu.columns.map((column) => (
+              <div key={column.title} className="flex flex-col gap-2">
+                <span className="mb-1.5 text-[13px] text-gray-500">{column.title}</span>
+                {column.links.map((link) => (
+                  <Go key={link} className={`w-fit hover:text-gray-600 ${column.big ? "text-[22px] font-semibold leading-snug tracking-[-0.01em]" : "text-[15px] text-gray-900"}`}>{link}</Go>
+                ))}
+              </div>
+            ))}
+          </div>
+          <div className="flex items-center justify-between border-t border-[#ebe9e3] py-4 text-[15px] text-gray-700">
+            <Go className="hover:text-gray-950">{menu.news[0]} <b className="font-semibold text-gray-950">{menu.news[1]} →</b></Go>
+            <Go className="hover:text-gray-950">{menu.cta[0]} <b className="font-semibold text-gray-950">{menu.cta[1]} →</b></Go>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function TopBar() {
-  const product = [
-    { icon: "folder", color: "text-amber-500", title: "Tệp & thư mục", text: "Lưu, xem trước, sắp xếp" },
-    { icon: "folder-symlink", color: "text-blue-500", title: "Đồng bộ máy tính", text: "Thư mục trên máy luôn khớp" },
-    { icon: "calendar", color: "text-gray-800", title: "Không gian nhóm", text: "Lịch chung và kho lưu trữ" },
-    { icon: "link", color: "text-green-700", title: "Link chia sẻ", text: "Một link cho mỗi tệp, thư mục" },
-    { icon: "sparkles", color: "text-gray-800", title: "Trợ lý AI", text: "Hỏi đáp trên tài liệu của bạn" },
-  ];
   return (
     <header className="sticky top-0 z-30 grid h-18 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center bg-[#f7f6f3]/90 px-5 backdrop-blur md:px-10">
       <nav className="hidden gap-0.5 lg:flex" aria-label="Landing">
-        <div className="lp-dd">
-          <Go className="lp-nav-item">Sản phẩm <Ti name="chevron-down" className="text-sm" /></Go>
-          <div className="lp-dd-menu">
-            {product.map((item) => (
-              <Go key={item.title} className="flex items-center gap-3 rounded-[10px] p-2.5 hover:bg-[#f6f5f2]">
-                <span className={`grid h-8.5 w-8.5 shrink-0 place-items-center rounded-[9px] bg-[#f1efea] text-lg ${item.color}`}><Ti name={item.icon} /></span>
-                <span><b className="block text-sm">{item.title}</b><span className="text-xs text-gray-500">{item.text}</span></span>
-              </Go>
-            ))}
-          </div>
-        </div>
+        <MegaMenu label="Sản phẩm" menu={menus.product} />
         <Go className="lp-nav-item">Dành cho nhóm</Go>
         <Go className="lp-nav-item">Bảo mật</Go>
-        <Go className="lp-nav-item">Tài nguyên <Ti name="chevron-down" className="text-sm" /></Go>
+        <MegaMenu label="Tài nguyên" menu={menus.resources} />
       </nav>
       <span className="lg:hidden" />
       <Go label="Stargate"><Logo size={36} bg="#F7F6F3" /></Go>
