@@ -5,6 +5,7 @@ import { sortFiles, sortFolders } from "../../lib/fileSort";
 import type { Folder, Visibility } from "../../types/file";
 import type { SyncLink } from "../../lib/syncApi";
 import FileNode from "./FileNode";
+import { useWorkspace } from "../../context/WorkspaceContext";
 
 export type FolderSyncInfo = {
   thisDeviceId: string;
@@ -115,6 +116,7 @@ function FolderNode({
   const [draftName, setDraftName] = useState(folder.name);
   const [isDragTarget, setIsDragTarget] = useState(false);
   const pending = useIsPending(folder.id);
+  const { openShare } = useWorkspace();
 
   const toggleFolderChecked = () => {
     selectableIds.forEach((itemId) => {
@@ -203,6 +205,7 @@ function FolderNode({
           </button>
         )}
         {pending ? <i className="ti ti-loader-2 animate-spin text-sm text-blue-500" aria-label="Working" /> : null}
+        {folder.linkOn ? <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-green-50 px-1.5 py-0.5 text-[10px] font-medium text-green-700 group-hover:hidden" title="Anyone with the link can open this folder"><i className="ti ti-link text-[11px]" />Link on</span> : null}
         <span className="text-[10px] text-gray-400 opacity-70 group-hover:hidden">
           {folder.date}
         </span>
@@ -236,6 +239,7 @@ function FolderNode({
             onCreateFolder={() => void onCreateChildFolder(folder.id)}
             onDownload={() => void onDownloadFiles(getAllFiles(folder).map((file) => file.id))}
             onSend={() => onSend([folder.id, ...getAllFiles(folder).map((file) => file.id)])}
+            onShare={() => { openShare({ kind: "folder", id: folder.id, name: folder.name, visibility: folder.visibility }); onOpenActionMenu(null); }}
             onDelete={() => void onDeleteItems([folder.id])}
             onSetVisibility={(visibility) => { void onSetFolderVisibility(folder.id, visibility); onOpenActionMenu(null); }}
             onSyncDetails={syncRoot.length > 0 ? () => { syncInfo?.onOpenDetails(folder.id); onOpenActionMenu(null); } : undefined}
@@ -339,6 +343,7 @@ function FolderActionsMenu({
   onCreateFolder,
   onDownload,
   onSend,
+  onShare,
   onDelete,
   onSetVisibility,
   onSyncDetails,
@@ -352,6 +357,7 @@ function FolderActionsMenu({
   onCreateFolder: () => void;
   onDownload: () => void;
   onSend: () => void;
+  onShare: () => void;
   onDelete: () => void;
   onSetVisibility: (visibility: Visibility) => void;
   onSyncDetails?: () => void;
@@ -374,6 +380,7 @@ function FolderActionsMenu({
       <MenuButton icon="ti-folder-up" label="Upload folder" onClick={onUploadFolder} />
       <MenuButton icon="ti-download" label="Download" onClick={onDownload} />
       <MenuButton icon="ti-send" label="Send" onClick={onSend} />
+      <MenuButton icon="ti-link" label="Share link" onClick={onShare} />
       {onSyncDetails ? <MenuButton icon="ti-folder-symlink" label="Sync details" onClick={onSyncDetails} /> : null}
       <div className="my-1 h-px bg-gray-100" />
       <MenuButton

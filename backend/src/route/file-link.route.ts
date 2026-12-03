@@ -3,14 +3,14 @@ import { getSettings, getShared, getSharedContent, getSharedPreview, patchSettin
 
 const fileLinkRouter = Router();
 
-// Owner side: the one link of a file.
-fileLinkRouter.get("/files/:fileId", getSettings);
-fileLinkRouter.patch("/files/:fileId", patchSettings);
-fileLinkRouter.post("/files/:fileId/reset", postReset);
-
 // Anyone opening the link.
 fileLinkRouter.get("/s/:token", getShared);
 fileLinkRouter.get("/s/:token/content", getSharedContent);
 fileLinkRouter.get("/s/:token/preview", getSharedPreview);
+
+// Owner side: the one link of a file (/files/:itemId) or folder (/folders/:itemId).
+fileLinkRouter.get("/:kind/:itemId", getSettings);
+fileLinkRouter.patch("/:kind/:itemId", patchSettings);
+fileLinkRouter.post("/:kind/:itemId/reset", postReset);
 
 export default fileLinkRouter;

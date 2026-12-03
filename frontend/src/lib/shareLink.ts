@@ -1,13 +1,17 @@
 import { apiFetch, apiUrl } from "./api";
+import type { FileType } from "../types/file";
 
 export type LinkSettings = {
   token: string; access: "anyone" | "restricted"; allowDownload: boolean; expiresAt: string | null;
   expired: boolean; openCount: number; lastOpenedAt: string | null;
 };
-export type SharedFileInfo = {
-  name: string; type: string; mimeType: string | null; size: number; ownerName: string;
-  access: "anyone" | "restricted"; canDownload: boolean; expiresAt: string | null;
-};
+/** What the share dialog is about: a file or a folder of the user's workspace. */
+export type ShareTarget = { kind: "file" | "folder"; id: string; name: string; type?: FileType; visibility: "public" | "private" };
+export type SharedEntry = { id: string; name: string; path: string; type: FileType; mimeType: string | null; size: number };
+type SharedCommon = { ownerName: string; access: "anyone" | "restricted"; canDownload: boolean; expiresAt: string | null };
+export type SharedInfo =
+  | (SharedCommon & SharedEntry & { kind: "file" })
+  | (SharedCommon & { kind: "folder"; name: string; files: SharedEntry[] });
 
 export const shareUrl = (token: string) => `${window.location.origin}/s/${token}`;
 
@@ -21,8 +25,9 @@ export async function linkRequest<T>(path: string, token: string | null, init: R
   return body;
 }
 
-export const sharedFileUrl = (linkToken: string, part: "content" | "preview", session: string | null, download = false) => {
+export const sharedFileUrl = (linkToken: string, part: "content" | "preview", session: string | null, download = false, fileId?: string) => {
   const query = new URLSearchParams();
+  if (fileId) query.set("file", fileId);
   if (session) query.set("session", session);
   if (download) query.set("download", "1");
   const text = query.toString();

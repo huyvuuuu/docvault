@@ -1,34 +1,81 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { track, withPending, useIsPending } from "../../lib/activity";
-import { formatBytes } from "../../lib/format";
-import { teamFileUrl, teamRequest, uploadTeamFiles, type TeamDetail, type TeamFile } from "../../lib/teamApi";
-import FileTypeIcon from "../common/FileTypeIcon";
+import { avatarClass, teamFileUrl, teamRequest, uploadTeamFiles, type TeamDetail, type TeamFile } from "../../lib/teamApi";
+import type { FileType } from "../../types/file";
 
 type Props = { team: TeamDetail; files: TeamFile[]; userId: string; onChanged: () => Promise<void> };
 
-const formatDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+// Small coloured type labels from the design.
+const typeBadges: Partial<Record<FileType, { label: string; className: string }>> = {
+  pdf: { label: "PDF", className: "bg-red-50 text-red-700" },
+  docx: { label: "DOC", className: "bg-blue-100 text-blue-900" },
+  xlsx: { label: "XLS", className: "bg-green-100 text-green-800" },
+  pptx: { label: "PPT", className: "bg-orange-100 text-orange-800" },
+  png: { label: "IMG", className: "bg-pink-100 text-pink-800" },
+  jpg: { label: "IMG", className: "bg-pink-100 text-pink-800" },
+  md: { label: "TXT", className: "bg-gray-100 text-gray-700" },
+  zip: { label: "ZIP", className: "bg-violet-100 text-violet-800" },
+};
+const badgeFor = (type: FileType) => typeBadges[type] ?? { label: "FILE", className: "bg-gray-100 text-gray-700" };
 
-// The team's long-term shelf: everyone adds files, everyone can open and download them.
+function addedWhen(iso: string): string {
+  const date = new Date(iso);
+  const startOfDay = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const days = Math.round((startOfDay(new Date()) - startOfDay(date)) / 86_400_000);
+  if (days === 0) return "Today";
+  if (days === 1) return "Yesterday";
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+// The team's long-term shelf: everyone adds files, everyone can open and download them, only the owner deletes.
 function TeamArchive({ team, files, userId, onChanged }: Props) {
   const { token, notify } = useWorkspace();
   const [query, setQuery] = useState("");
-  const [collection, setCollection] = useState("");
-  const [addedBy, setAddedBy] = useState("");
-  const [uploadCollection, setUploadCollection] = useState("");
-  const [uploadOpen, setUploadOpen] = useState(false);
+  const [matchIds, setMatchIds] = useState<Set<string> | null>(null);
+  const [collection, setCollection] = useState<string | null>(null);
+  const [extraCollections, setExtraCollections] = useState<string[]>([]);
+  const [hiddenPeople, setHiddenPeople] = useState<Set<string>>(() => new Set());
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const collections = useMemo(() => [...new Set(files.map((file) => file.collection).filter((value): value is string => Boolean(value)))].sort(), [files]);
+  // Searching also looks at the text inside the files, so it asks the server.
+  useEffect(() => {
+    const text = query.trim();
+    const timer = window.setTimeout(() => {
+      if (!text) { setMatchIds(null); return; }
+      void teamRequest<TeamFile[]>(`/${team.id}/files?q=${encodeURIComponent(text)}`, token)
+        .then((found) => setMatchIds(new Set(found.map((file) => file.id))))
+        .catch(() => setMatchIds(null));
+    }, text ? 250 : 0);
+    return () => window.clearTimeout(timer);
+  }, [query, team.id, token, files]);
+
+  const collections = useMemo(() => {
+    const names = new Set(files.map((file) => file.collection).filter((value): value is string => Boolean(value)));
+    extraCollections.forEach((name) => names.add(name));
+    return [...names].sort((a, b) => a.localeCompare(b));
+  }, [files, extraCollections]);
+
   const shown = files.filter((file) =>
-    (!query.trim() || file.name.toLowerCase().includes(query.trim().toLowerCase())) &&
-    (!collection || (collection === "__none" ? !file.collection : file.collection === collection)) &&
-    (!addedBy || file.addedBy === addedBy));
+    (!matchIds || matchIds.has(file.id)) &&
+    (collection === null || file.collection === collection) &&
+    !hiddenPeople.has(file.addedBy ?? ""));
+
+  const newCollection = () => {
+    const name = window.prompt("Collection name")?.trim();
+    if (!name) return;
+    setExtraCollections((current) => (current.includes(name) ? current : [...current, name]));
+    setCollection(name);
+  };
+  const togglePerson = (id: string) => setHiddenPeople((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
 
   const upload = async (list: FileList | null) => {
     if (!list?.length) return;
-    setUploadOpen(false);
-    try { await uploadTeamFiles(team.id, token, [...list], uploadCollection); await onChanged(); }
+    try { await uploadTeamFiles(team.id, token, [...list], collection ?? ""); await onChanged(); }
     catch { /* the activity tray shows the error */ }
     if (inputRef.current) inputRef.current.value = "";
   };
@@ -41,89 +88,95 @@ function TeamArchive({ team, files, userId, onChanged }: Props) {
     } catch (error) { notify(error instanceof Error ? error.message : "Unable to delete.", true); }
   };
 
+  const memberIndex = new Map(team.members.map((member, index) => [member.id, index]));
+  const filterLink = (active: boolean) => `flex h-9 items-center justify-between rounded-lg px-2.5 text-left text-sm ${active ? "bg-[#e9e7e2] font-semibold text-gray-950" : "text-gray-700 hover:bg-gray-200/50"}`;
+
   return (
-    <div className="flex flex-col gap-4 p-6">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative">
-          <i className="ti ti-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search the archive" className="h-9 w-64 rounded-[10px] border border-gray-200 pl-9 pr-3 text-sm outline-none focus:border-gray-400" />
-        </div>
-        <select value={collection} onChange={(event) => setCollection(event.target.value)} className="h-9 rounded-[10px] border border-gray-200 px-2.5 text-sm text-gray-700" aria-label="Collection">
-          <option value="">All collections</option>
-          {collections.map((name) => <option key={name} value={name}>{name}</option>)}
-          <option value="__none">No collection</option>
-        </select>
-        <select value={addedBy} onChange={(event) => setAddedBy(event.target.value)} className="h-9 rounded-[10px] border border-gray-200 px-2.5 text-sm text-gray-700" aria-label="Added by">
-          <option value="">Added by anyone</option>
-          {team.members.map((member) => <option key={member.id} value={member.id}>{member.id === userId ? "Me" : member.name}</option>)}
-        </select>
-        <div className="relative ml-auto">
-          <button type="button" onClick={() => setUploadOpen((open) => !open)} className="flex h-9 items-center gap-1.5 rounded-[10px] bg-gray-900 px-3.5 text-sm font-medium text-white hover:bg-gray-800">
-            <i className="ti ti-upload text-base" /> Add to archive
+    <div className="flex h-full min-h-0">
+      <nav aria-label="Archive filters" className="flex w-57.5 shrink-0 flex-col gap-1 overflow-y-auto border-r border-gray-200 bg-[#fbfaf8] px-3.5 py-4.5">
+        <p className="mx-2 mb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-600">Collections</p>
+        <button type="button" onClick={() => setCollection(null)} className={filterLink(collection === null)}>
+          All files<span className="text-xs font-medium text-gray-600">{files.length}</span>
+        </button>
+        {collections.map((name) => (
+          <button key={name} type="button" onClick={() => setCollection(name)} className={filterLink(collection === name)}>
+            <span className="truncate">{name}</span>
           </button>
-          {uploadOpen ? (
-            <div className="absolute right-0 top-11 z-20 w-72 rounded-xl border border-gray-200 bg-white p-3 shadow-lg">
-              <label className="text-xs font-semibold text-gray-700" htmlFor="team-collection">Collection (optional)</label>
-              <input id="team-collection" list="team-collections" value={uploadCollection} onChange={(event) => setUploadCollection(event.target.value)} placeholder="e.g. Reports, Meeting notes" className="mt-1 h-9 w-full rounded-lg border border-gray-200 px-2.5 text-sm outline-none focus:border-gray-400" />
-              <datalist id="team-collections">{collections.map((name) => <option key={name} value={name} />)}</datalist>
-              <button type="button" onClick={() => inputRef.current?.click()} className="mt-2.5 h-9 w-full rounded-lg bg-gray-900 text-sm font-medium text-white hover:bg-gray-800">Choose files…</button>
-            </div>
-          ) : null}
+        ))}
+        <button type="button" onClick={newCollection} className="flex h-9 items-center rounded-lg px-2.5 text-sm text-blue-600 hover:bg-gray-200/50 hover:text-blue-700">+ New collection</button>
+
+        <p className="mx-2 mb-1.5 mt-4.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-600">Added by</p>
+        {team.members.map((member) => (
+          <label key={member.id} className="flex h-9 cursor-pointer items-center gap-2.5 px-2.5 text-sm text-gray-900">
+            <input type="checkbox" checked={!hiddenPeople.has(member.id)} onChange={() => togglePerson(member.id)} className="h-4 w-4 accent-gray-900" />
+            <span className="truncate">{member.name}</span>
+          </label>
+        ))}
+      </nav>
+
+      <section className="flex min-w-0 flex-1 flex-col gap-3.5 overflow-y-auto px-7 py-4.5">
+        <div className="flex gap-2.5">
+          <label htmlFor="archive-search" className="sr-only">Search the archive</label>
+          <input id="archive-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search names and text inside files…" className="h-10.5 flex-1 rounded-[10px] border border-gray-300 px-3.5 text-sm outline-none focus:border-gray-500" />
+          <button type="button" onClick={() => inputRef.current?.click()} className="flex h-10.5 items-center gap-2 rounded-[10px] bg-gray-900 px-4 text-sm font-semibold text-white hover:bg-gray-800">
+            <i className="ti ti-arrow-up text-base" /> Add to archive
+          </button>
           <input ref={inputRef} type="file" multiple hidden onChange={(event) => void upload(event.target.files)} data-testid="team-upload-input" />
         </div>
-      </div>
 
-      <p className="flex items-center gap-2 rounded-[10px] bg-blue-50 px-3 py-2 text-xs text-blue-800">
-        <i className="ti ti-info-circle text-sm" /> Files here are kept long-term and every member can open and download them.
-      </p>
-
-      {shown.length ? (
-        <table className="w-full text-left text-sm">
-          <thead>
-            <tr className="border-b border-gray-200 text-xs font-medium text-gray-500">
-              <th className="py-2 pr-3 font-medium">Name</th>
-              <th className="py-2 pr-3 font-medium">Collection</th>
-              <th className="py-2 pr-3 font-medium">Added by</th>
-              <th className="py-2 pr-3 font-medium">Added</th>
-              <th className="py-2 pr-3 text-right font-medium">Size</th>
-              <th className="w-28" />
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((file) => (
-              <ArchiveRow key={file.id} file={file} canDelete={team.role === "owner" || file.addedBy === userId} isMe={file.addedBy === userId} token={token} onDelete={() => void remove(file)} />
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <div className="grid place-items-center rounded-xl border border-dashed border-gray-200 py-16 text-center">
-          <i className="ti ti-archive text-3xl text-gray-300" />
-          <p className="mt-2 text-sm font-medium text-gray-700">{files.length ? "No files match these filters." : "The archive is empty."}</p>
-          {files.length ? null : <p className="mt-1 text-xs text-gray-500">Add files the whole team should keep: reports, slides, meeting notes.</p>}
+        <div className="flex items-center gap-3 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-3 text-[13px] text-blue-900">
+          <i className="ti ti-archive text-base" />
+          <span className="flex-1">Kept long-term: files here never expire and stay when someone leaves the team. Only the team owner can delete them.</span>
         </div>
-      )}
+        {collection ? <p className="-mb-1 text-xs text-gray-600">New files go into <strong>{collection}</strong>.</p> : null}
+
+        <div className="overflow-hidden rounded-xl border border-gray-200">
+          <div className="grid grid-cols-[minmax(0,2.4fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1fr)] bg-gray-50 text-xs font-semibold text-gray-600">
+            <span className="px-3.5 py-2.5">Name</span><span className="px-3.5 py-2.5">Collection</span><span className="px-3.5 py-2.5">Added by</span><span className="px-3.5 py-2.5">Added</span>
+          </div>
+          {shown.map((file) => (
+            <ArchiveRow
+              key={file.id}
+              file={file}
+              who={file.addedBy === userId ? `${file.addedByName ?? "You"}` : file.addedByName ?? "Former member"}
+              avatar={avatarClass(memberIndex.get(file.addedBy ?? "") ?? 4)}
+              canDelete={team.role === "owner"}
+              token={token}
+              onDelete={() => void remove(file)}
+            />
+          ))}
+          {!shown.length ? (
+            <div className="border-t border-[#f1f0ec] px-3.5 py-12 text-center">
+              <p className="text-sm font-medium text-gray-700">{files.length ? "No files match." : "The archive is empty."}</p>
+              {files.length ? null : <p className="mt-1 text-xs text-gray-500">Add files the whole team should keep: reports, slides, meeting notes.</p>}
+            </div>
+          ) : null}
+        </div>
+      </section>
     </div>
   );
 }
 
-function ArchiveRow({ file, canDelete, isMe, token, onDelete }: { file: TeamFile; canDelete: boolean; isMe: boolean; token: string | null; onDelete: () => void }) {
+function ArchiveRow({ file, who, avatar, canDelete, token, onDelete }: { file: TeamFile; who: string; avatar: string; canDelete: boolean; token: string | null; onDelete: () => void }) {
   const pending = useIsPending(file.id);
+  const badge = badgeFor(file.type);
   return (
-    <tr className={`border-b border-gray-100 hover:bg-gray-50 ${pending ? "item-pending" : ""}`}>
-      <td className="py-2.5 pr-3">
-        <a href={teamFileUrl(file.id, token)} target="_blank" rel="noreferrer" className="flex items-center gap-2.5 font-medium text-gray-900 hover:text-blue-700">
-          <FileTypeIcon type={file.type} size={22} /> <span className="truncate">{file.name}</span>
-        </a>
-      </td>
-      <td className="py-2.5 pr-3">{file.collection ? <span className="rounded-md bg-gray-100 px-2 py-0.5 text-xs text-gray-700">{file.collection}</span> : <span className="text-xs text-gray-400">—</span>}</td>
-      <td className="py-2.5 pr-3 text-gray-700">{isMe ? "Me" : file.addedByName ?? "Former member"}</td>
-      <td className="py-2.5 pr-3 text-gray-500">{formatDate(file.createdAt)}</td>
-      <td className="py-2.5 pr-3 text-right text-gray-500">{formatBytes(file.size)}</td>
-      <td className="py-2.5 text-right">
-        <a href={teamFileUrl(file.id, token, true)} className="inline-grid h-7 w-7 place-items-center rounded-md text-gray-500 hover:bg-gray-200 hover:text-gray-900" title="Download" aria-label={`Download ${file.name}`}><i className="ti ti-download" /></a>
-        {canDelete ? <button type="button" onClick={onDelete} className="inline-grid h-7 w-7 place-items-center rounded-md text-gray-500 hover:bg-red-50 hover:text-red-600" title="Delete" aria-label={`Delete ${file.name}`}><i className="ti ti-trash" /></button> : null}
-      </td>
-    </tr>
+    <div className={`group grid grid-cols-[minmax(0,2.4fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1fr)] items-center border-t border-[#f1f0ec] text-sm hover:bg-gray-50 ${pending ? "item-pending" : ""}`}>
+      <span className="flex min-w-0 items-center gap-2.5 px-3.5 py-2.75">
+        <span className={`grid h-5.5 w-8.5 shrink-0 place-items-center rounded-md text-[10px] font-bold ${badge.className}`}>{badge.label}</span>
+        <a href={teamFileUrl(file.id, token)} target="_blank" rel="noreferrer" className="truncate text-gray-900 hover:text-blue-700 hover:underline" aria-label={`Open ${file.name}`}>{file.name}</a>
+      </span>
+      <span className="truncate px-3.5 py-2.75 text-gray-700">{file.collection ?? "—"}</span>
+      <span className="flex min-w-0 items-center gap-2 px-3.5 py-2.75">
+        <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-semibold ${avatar}`}>{who[0]?.toUpperCase()}</span>
+        <span className="truncate">{who}</span>
+      </span>
+      <span className="flex items-center px-3.5 py-2.75 text-gray-600">
+        <span className="flex-1">{addedWhen(file.createdAt)}</span>
+        <a href={teamFileUrl(file.id, token, true)} className="grid h-7 w-7 place-items-center rounded-md text-gray-500 opacity-0 hover:bg-gray-200 hover:text-gray-900 focus:opacity-100 group-hover:opacity-100" title="Download" aria-label={`Download ${file.name}`}><i className="ti ti-download" /></a>
+        {canDelete ? <button type="button" onClick={onDelete} className="grid h-7 w-7 place-items-center rounded-md text-gray-500 opacity-0 hover:bg-red-50 hover:text-red-600 focus:opacity-100 group-hover:opacity-100" title="Delete" aria-label={`Delete ${file.name}`}><i className="ti ti-trash" /></button> : null}
+      </span>
+    </div>
   );
 }
 

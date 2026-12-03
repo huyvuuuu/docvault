@@ -1,75 +1,114 @@
 import crypto from "node:crypto";
-import { ensureLink, findLinkByToken, recordLinkOpen, replaceLinkToken, saveLinkSettings, type FileLinkRecord } from "../respository/file-link.repository";
-import { getDownloadableFile } from "./file.service";
+import {
+  ensureLink, findLinkByToken, listFolderContents, recordLinkOpen, replaceLinkToken, saveLinkSettings,
+  type FoundLink, type LinkKind, type LinkRecord,
+} from "../respository/file-link.repository";
+import { findFolderById } from "../respository/folder.repository";
+import type { FileRecord } from "../types/file";
+import { getDownloadableFile, getFileType } from "./file.service";
 import { readSession } from "./auth.service";
-import { requireFileView, requireWorkspaceOwner } from "./permission.service";
+import { requireWorkspaceOwner, requireWorkspaceView } from "./permission.service";
 
 export class LinkError extends Error {
   constructor(public readonly statusCode: number, message: string, public readonly extra: Record<string, unknown> = {}) { super(message); }
 }
 
 const newToken = () => crypto.randomBytes(9).toString("base64url");
-const expired = (link: FileLinkRecord) => Boolean(link.expires_at && Date.parse(link.expires_at) <= Date.now());
+const expired = (link: LinkRecord) => Boolean(link.expires_at && Date.parse(link.expires_at) <= Date.now());
 
-const toSettings = (link: FileLinkRecord) => ({
+const toSettings = (link: LinkRecord) => ({
   token: link.token, access: link.access, allowDownload: link.allow_download, expiresAt: link.expires_at,
   expired: expired(link), openCount: link.open_count, lastOpenedAt: link.last_opened_at,
 });
 
-async function ownedFile(fileId: string, userId: string) {
-  const file = await getDownloadableFile(fileId);
-  await requireWorkspaceOwner(userId, file.workspace_id);
-  return file;
+async function requireOwnedItem(kind: LinkKind, itemId: string, userId: string): Promise<void> {
+  let workspaceId: string;
+  if (kind === "file") workspaceId = (await getDownloadableFile(itemId)).workspace_id;
+  else {
+    const folder = await findFolderById(itemId);
+    if (!folder) throw new LinkError(404, "Folder not found.");
+    workspaceId = folder.workspace_id;
+  }
+  await requireWorkspaceOwner(userId, workspaceId);
 }
 
-// Opening the share dialog makes the file's link if it has none yet; it stays the same link afterwards.
-export async function getLinkSettings(fileId: string, userId: string) {
-  await ownedFile(fileId, userId);
-  return toSettings(await ensureLink(fileId, newToken()));
+// Opening the share dialog makes the item's link if it has none yet; it stays the same link afterwards.
+export async function getLinkSettings(kind: LinkKind, itemId: string, userId: string) {
+  await requireOwnedItem(kind, itemId, userId);
+  return toSettings(await ensureLink(kind, itemId, newToken()));
 }
 
-export async function updateLinkSettings(fileId: string, userId: string, body: { access?: unknown; allowDownload?: unknown; expiresInDays?: unknown }) {
-  await ownedFile(fileId, userId);
-  const current = await ensureLink(fileId, newToken());
+export async function updateLinkSettings(kind: LinkKind, itemId: string, userId: string, body: { access?: unknown; allowDownload?: unknown; expiresInDays?: unknown }) {
+  await requireOwnedItem(kind, itemId, userId);
+  const current = await ensureLink(kind, itemId, newToken());
   const access = body.access === "anyone" || body.access === "restricted" ? body.access : current.access;
   const allowDownload = typeof body.allowDownload === "boolean" ? body.allowDownload : current.allow_download;
   let expiresAt = current.expires_at;
   if (body.expiresInDays === null) expiresAt = null;
   else if (typeof body.expiresInDays === "number" && [1, 7, 30].includes(body.expiresInDays)) expiresAt = new Date(Date.now() + body.expiresInDays * 86_400_000).toISOString();
-  await saveLinkSettings(fileId, access, allowDownload, expiresAt);
-  return toSettings((await ensureLink(fileId, newToken())));
+  await saveLinkSettings(kind, itemId, access, allowDownload, expiresAt);
+  return toSettings(await ensureLink(kind, itemId, newToken()));
 }
 
-export async function resetLink(fileId: string, userId: string) {
-  await ownedFile(fileId, userId);
-  await ensureLink(fileId, newToken());
-  await replaceLinkToken(fileId, newToken());
-  return toSettings((await ensureLink(fileId, newToken())));
+export async function resetLink(kind: LinkKind, itemId: string, userId: string) {
+  await requireOwnedItem(kind, itemId, userId);
+  await ensureLink(kind, itemId, newToken());
+  await replaceLinkToken(kind, itemId, newToken());
+  return toSettings(await ensureLink(kind, itemId, newToken()));
 }
 
-// Checks a link for someone opening it. A restricted link needs a signed-in person who can see the file.
-export async function openLink(token: string, sessionToken: string | null) {
+// Checks a link for someone opening it. A restricted link needs a signed-in person with access to the workspace.
+// Private items stay owner-only on a restricted link, as they do in the workspace.
+type Opened = FoundLink & { canDownload: boolean; ownerOnlyPrivate: boolean };
+export async function openLink(token: string, sessionToken: string | null): Promise<Opened> {
   const found = await findLinkByToken(token);
   if (!found) throw new LinkError(404, "This link does not exist any more.", { reason: "missing" });
-  const { link, file, ownerName } = found;
-  if (expired(link)) throw new LinkError(410, "This link has expired.", { reason: "expired", ownerName });
-  let canDownload = link.allow_download;
-  if (link.access === "restricted") {
-    if (!sessionToken) throw new LinkError(401, "Sign in to open this file.", { reason: "sign-in", ownerName });
-    const user = readSession(sessionToken);
-    let permission: string;
-    try { permission = await requireFileView(user.id, file.workspace_id, file.visibility); }
-    catch { throw new LinkError(403, "You do not have access to this file.", { reason: "no-access", ownerName }); }
-    canDownload = permission !== "view_only";
-  }
-  return { link, file, ownerName, canDownload };
+  if (expired(found.link)) throw new LinkError(410, "This link has expired.", { reason: "expired", ownerName: found.ownerName });
+  if (found.link.access === "anyone") return { ...found, canDownload: found.link.allow_download, ownerOnlyPrivate: false };
+  if (!sessionToken) throw new LinkError(401, "Sign in to open this.", { reason: "sign-in", ownerName: found.ownerName });
+  const user = readSession(sessionToken);
+  let permission: "owner" | "view_only" | "view_download";
+  try { permission = await requireWorkspaceView(user.id, found.workspaceId); }
+  catch { throw new LinkError(403, "You do not have access to this.", { reason: "no-access", ownerName: found.ownerName }); }
+  const ownerOnlyPrivate = permission !== "owner";
+  const itemVisibility = found.kind === "file" ? found.file.visibility : found.folder.visibility;
+  if (ownerOnlyPrivate && itemVisibility !== "public") throw new LinkError(403, "You do not have access to this.", { reason: "no-access", ownerName: found.ownerName });
+  return { ...found, canDownload: permission !== "view_only", ownerOnlyPrivate };
+}
+
+const describeFile = (file: FileRecord, relativePath = "") => ({
+  id: file.id, name: file.name, path: relativePath, type: getFileType(file.name), mimeType: file.mime_type, size: Number(file.size_bytes),
+});
+
+async function folderFiles(opened: Opened & { kind: "folder" }) {
+  const { folders, files } = await listFolderContents(opened.folder.id);
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const pathOf = (folderId: string | null): string => {
+    const parts: string[] = [];
+    let current = folderId ? byId.get(folderId) : undefined;
+    while (current && current.id !== opened.folder.id) { parts.unshift(current.name); current = current.parent_folder_id ? byId.get(current.parent_folder_id) : undefined; }
+    return parts.join("/");
+  };
+  const visible = (file: FileRecord) => !opened.ownerOnlyPrivate || file.visibility === "public";
+  return files.filter(visible).map((file) => describeFile(file, pathOf(file.folder_id)))
+    .sort((a, b) => (a.path === b.path ? a.name.localeCompare(b.name) : a.path.localeCompare(b.path)));
 }
 
 export async function describeLink(token: string, sessionToken: string | null) {
-  const { link, file, ownerName, canDownload } = await openLink(token, sessionToken);
-  await recordLinkOpen(file.id);
-  return {
-    name: file.name, type: file.file_type, mimeType: file.mime_type, size: Number(file.size_bytes),
-    ownerName, access: link.access, canDownload, expiresAt: link.expires_at,
-  };
+  const opened = await openLink(token, sessionToken);
+  await recordLinkOpen(opened.kind, opened.link.item_id);
+  const common = { ownerName: opened.ownerName, access: opened.link.access, canDownload: opened.canDownload, expiresAt: opened.link.expires_at };
+  if (opened.kind === "file") return { kind: "file" as const, ...common, ...describeFile(opened.file) };
+  return { kind: "folder" as const, ...common, name: opened.folder.name, files: await folderFiles(opened) };
 }
+
+// The file a link request is about: the linked file, or a file inside the linked folder.
+export async function fileForLink(token: string, sessionToken: string | null, fileId: string | null) {
+  const opened = await openLink(token, sessionToken);
+  if (opened.kind === "file") return { file: opened.file, canDownload: opened.canDownload };
+  if (!fileId) throw new LinkError(400, "Choose a file in this folder.");
+  const allowed = await folderFiles(opened);
+  if (!allowed.some((file) => file.id === fileId)) throw new LinkError(404, "This file is not in the shared folder.");
+  return { file: await getDownloadableFile(fileId), canDownload: opened.canDownload };
+}
+

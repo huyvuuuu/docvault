@@ -26,6 +26,7 @@ type TreeFolder = {
   defaultOpen: boolean;
   date: string;
   visibility: "public" | "private";
+  linkOn?: boolean;
   files: TreeFile[];
   children: TreeFolder[];
 };
@@ -226,6 +227,7 @@ function toTreeFolder(folder: FolderRecord): Omit<TreeFolder, "files" | "childre
     defaultOpen: false,
     date: formatDate(folder.created_at),
     visibility: folder.visibility,
+    ...(folder.link_on ? { linkOn: true } : {}),
   };
 }
 

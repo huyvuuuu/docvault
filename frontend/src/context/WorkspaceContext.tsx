@@ -5,7 +5,8 @@ import type { useMultiSelect } from "../hooks/useMultiSelect";
 import type { useTrash } from "../hooks/useTrash";
 import type { AccessibleWorkspace, SharedMember, useWorkspaceAccess } from "../hooks/useWorkspaceAccess";
 import type { User } from "../types/user";
-import type { DocFile } from "../types/file";
+import type { ShareTarget } from "../lib/shareLink";
+import type { TeamSummary } from "../lib/teamApi";
 
 export type WorkspaceContextValue = {
   token: string | null;
@@ -25,7 +26,9 @@ export type WorkspaceContextValue = {
   refreshIncomingRequestCount: () => Promise<void>;
   notify: (message: string, danger?: boolean) => void;
   openSend: (itemIds: string[]) => void;
-  openShare: (file: DocFile) => void;
+  openShare: (item: ShareTarget) => void;
+  /** Teams the user is in, in sidebar order. */
+  teams: TeamSummary[];
   openSyncDetails: (folderId: string) => void;
   leaveWorkspace: (workspaceId: string) => Promise<void>;
   changeMemberPermission: (member: SharedMember) => Promise<void>;

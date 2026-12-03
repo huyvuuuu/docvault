@@ -5,10 +5,11 @@ import { dayKey, parseDay, teamFileUrl, teamRequest, uploadTeamFiles, type TeamD
 
 type Props = { team: TeamDetail; files: TeamFile[]; userId: string; tick: number; onFilesChanged: () => Promise<void> };
 
-const kinds: Record<TeamEventKind, { label: string; icon: string; chip: string; dot: string }> = {
-  doc: { label: "Document", icon: "ti-file-text", chip: "bg-blue-50 text-blue-800", dot: "bg-blue-600" },
-  note: { label: "Note", icon: "ti-note", chip: "bg-amber-50 text-amber-800", dot: "bg-amber-500" },
-  task: { label: "Task", icon: "ti-checkbox", chip: "bg-violet-50 text-violet-800", dot: "bg-violet-600" },
+// Colours and words from the design: blue documents, amber notes, purple tasks.
+const kinds: Record<TeamEventKind, { label: string; badge: string; legend: string; chip: string; swatch: string; add: string }> = {
+  doc: { label: "Document", badge: "DOC", legend: "Document", chip: "bg-blue-100 text-blue-900", swatch: "bg-blue-100 border-blue-900", add: "+ Attach a document" },
+  note: { label: "Note", badge: "NOTE", legend: "Note", chip: "bg-amber-100 text-amber-900", swatch: "bg-amber-100 border-amber-900", add: "+ Write a note" },
+  task: { label: "Task", badge: "TASK", legend: "Task / deadline", chip: "bg-violet-100 text-violet-900", swatch: "bg-violet-100 border-violet-900", add: "+ Add a task for someone" },
 };
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -72,79 +73,89 @@ function TeamCalendar({ team, files, userId, tick, onFilesChanged }: Props) {
 
   const selectedDate = parseDay(selected);
 
+  const meta = (event: TeamEvent) => {
+    const who = (id: string | null, name: string | null) => (id === userId ? "you" : name ?? "a former member");
+    if (event.kind === "task") {
+      const parts = [event.assigneeId ? `Assigned to ${who(event.assigneeId, event.assigneeName)}` : "Everyone"];
+      if (event.dueTime) parts.push(`due ${event.dueTime}`);
+      return parts.join(" · ");
+    }
+    if (event.kind === "note") return `Note by ${who(event.createdBy, event.createdByName)}`;
+    return `Added by ${who(event.createdBy, event.createdByName)}${event.fileId ? " · from the archive" : ""}`;
+  };
+
   return (
-    <div className="flex min-h-full">
-      <section className="flex min-w-0 flex-1 flex-col p-6">
-        <div className="mb-4 flex items-center gap-2">
-          <h2 className="text-lg font-semibold text-gray-950">{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h2>
-          <div className="ml-auto flex items-center gap-1">
-            <button type="button" onClick={goToday} className="h-8 rounded-lg border border-gray-200 px-3 text-sm text-gray-700 hover:bg-gray-50">Today</button>
-            <button type="button" onClick={() => shiftMonth(-1)} className="grid h-8 w-8 place-items-center rounded-lg text-gray-600 hover:bg-gray-100" aria-label="Previous month"><i className="ti ti-chevron-left" /></button>
-            <button type="button" onClick={() => shiftMonth(1)} className="grid h-8 w-8 place-items-center rounded-lg text-gray-600 hover:bg-gray-100" aria-label="Next month"><i className="ti ti-chevron-right" /></button>
-          </div>
+    <div className="flex h-full min-h-0">
+      <section className="flex min-w-0 flex-1 flex-col gap-3 py-4.5 pl-7 pr-6">
+        <div className="flex items-center gap-2.5">
+          <h2 className="flex-1 text-lg font-semibold text-gray-950">{month.toLocaleDateString(undefined, { month: "long", year: "numeric" })}</h2>
+          <button type="button" onClick={() => shiftMonth(-1)} className="grid h-9 w-9 place-items-center rounded-lg text-gray-600 hover:bg-gray-100" aria-label="Previous month"><i className="ti ti-chevron-left" /></button>
+          <button type="button" onClick={() => shiftMonth(1)} className="grid h-9 w-9 place-items-center rounded-lg text-gray-600 hover:bg-gray-100" aria-label="Next month"><i className="ti ti-chevron-right" /></button>
+          <button type="button" onClick={goToday} className="h-9 rounded-lg border border-gray-300 bg-white px-3 text-[13px] hover:bg-gray-50">Today</button>
         </div>
-        <div className="mb-3 flex gap-4 text-xs text-gray-500">
-          {Object.entries(kinds).map(([key, kind]) => <span key={key} className="flex items-center gap-1.5"><span className={`h-2 w-2 rounded-full ${kind.dot}`} />{kind.label}</span>)}
+        <div className="grid grid-cols-7 text-xs font-semibold text-gray-600">
+          {weekdays.map((name) => <span key={name} className="px-2">{name}</span>)}
         </div>
-        <div className="grid grid-cols-7 border-l border-t border-gray-200 text-sm">
-          {weekdays.map((name) => <div key={name} className="border-b border-r border-gray-200 bg-gray-50 px-2 py-1.5 text-xs font-medium text-gray-500">{name}</div>)}
+        <div className="grid min-h-0 flex-1 grid-cols-7 border-l border-t border-gray-200" style={{ gridAutoRows: "minmax(0, 1fr)" }}>
           {grid.map((day) => {
             const key = dayKey(day);
             const items = byDay.get(key) ?? [];
             const inMonth = day.getMonth() === month.getMonth();
+            const isSelected = key === selected;
             return (
               <button
                 key={key}
                 type="button"
                 onClick={() => pickDay(day)}
                 data-day={key}
-                className={`flex min-h-24 flex-col gap-1 border-b border-r border-gray-200 p-1.5 text-left align-top ${key === selected ? "bg-blue-50/60 ring-2 ring-inset ring-blue-500" : "hover:bg-gray-50"} ${inMonth ? "" : "bg-gray-50/60"}`}
+                aria-label={`${day.getDate()} ${day.toLocaleDateString(undefined, { month: "long" })}, ${items.length} item${items.length === 1 ? "" : "s"}`}
+                className={`flex min-w-0 flex-col items-stretch overflow-hidden border-b border-r border-gray-200 p-1.5 text-left ${isSelected ? "bg-blue-50 shadow-[inset_0_0_0_2px_#2563eb]" : "bg-white hover:bg-gray-50"}`}
               >
-                <span className={`grid h-6 w-6 place-items-center rounded-full text-xs ${key === today ? "bg-gray-900 font-semibold text-white" : inMonth ? "text-gray-800" : "text-gray-400"}`}>{day.getDate()}</span>
-                {items.slice(0, 3).map((item) => (
-                  <span key={item.id} className={`truncate rounded px-1.5 py-0.5 text-[11px] font-medium ${kinds[item.kind].chip} ${item.done ? "line-through opacity-60" : ""}`}>{item.title}</span>
+                <span className={`grid h-6 min-w-6 self-start place-items-center rounded-full text-xs font-semibold ${key === today ? "bg-gray-900 text-white" : inMonth ? "text-gray-900" : "text-gray-400"}`}>{day.getDate()}</span>
+                {items.slice(0, 2).map((item) => (
+                  <span key={item.id} className={`mt-1 block truncate rounded-[5px] px-1.5 py-0.5 text-[11px] font-medium ${kinds[item.kind].chip} ${item.done ? "line-through opacity-60" : ""}`}>{item.title}</span>
                 ))}
-                {items.length > 3 ? <span className="px-1.5 text-[11px] text-gray-500">+{items.length - 3} more</span> : null}
+                {items.length > 2 ? <span className="mt-1 block px-1.5 text-[11px] font-medium text-gray-600">+{items.length - 2} more</span> : null}
               </button>
             );
           })}
         </div>
+        <div className="flex gap-4 text-xs text-gray-600">
+          {Object.entries(kinds).map(([key, kind]) => <span key={key} className="flex items-center gap-1.5"><span className={`h-2.5 w-2.5 rounded-[3px] border ${kind.swatch}`} />{kind.legend}</span>)}
+        </div>
       </section>
 
-      <aside className="flex w-90 shrink-0 flex-col border-l border-gray-200 bg-[#fbfaf8] p-5">
-        <h3 className="text-base font-semibold text-gray-950">{selectedDate.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</h3>
-        <p className="mb-4 text-xs text-gray-500">{dayEvents.length ? `${dayEvents.length} item${dayEvents.length === 1 ? "" : "s"}` : "Nothing planned yet."}</p>
+      <aside className="flex w-85 shrink-0 flex-col gap-3.5 overflow-y-auto border-l border-gray-200 bg-[#fbfaf8] p-5">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[0.04em] text-gray-600">Selected day</p>
+          <h2 className="mt-1 text-xl font-semibold text-gray-950">{selectedDate.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" })}</h2>
+        </div>
 
-        <div className="flex flex-col gap-2">
-          {dayEvents.map((event) => (
-            <article key={event.id} className="rounded-xl border border-gray-200 bg-white p-3">
-              <div className="flex items-start gap-2">
-                {event.kind === "task" ? (
-                  <input type="checkbox" checked={event.done} onChange={() => void toggleDone(event)} className="mt-0.5 h-4 w-4 accent-violet-600" aria-label={`Mark ${event.title} done`} />
-                ) : (
-                  <i className={`ti ${kinds[event.kind].icon} mt-0.5 text-base ${event.kind === "doc" ? "text-blue-600" : "text-amber-600"}`} />
-                )}
+        {dayEvents.length ? (
+          <div className="flex flex-col gap-2.5">
+            {dayEvents.map((event) => (
+              <article key={event.id} className="group flex gap-2.5 rounded-xl border border-gray-200 bg-white p-3">
+                <span className={`grid h-5.5 shrink-0 place-items-center rounded-md px-1.5 text-[10px] font-bold ${kinds[event.kind].chip}`}>{kinds[event.kind].badge}</span>
                 <div className="min-w-0 flex-1">
-                  <p className={`text-sm font-medium text-gray-900 ${event.done ? "line-through opacity-60" : ""}`}>{event.title}</p>
-                  {event.details ? <p className="mt-0.5 whitespace-pre-wrap text-xs text-gray-600">{event.details}</p> : null}
+                  <p className={`text-sm font-semibold text-gray-900 ${event.done ? "line-through opacity-60" : ""}`}>{event.title}</p>
+                  {event.details ? <p className="mt-0.5 whitespace-pre-wrap text-xs text-gray-700">{event.details}</p> : null}
                   {event.fileId ? (
                     <a href={teamFileUrl(event.fileId, token)} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"><i className="ti ti-paperclip" />{event.fileName}</a>
                   ) : null}
-                  <p className="mt-1 text-[11px] text-gray-400">
-                    {event.assigneeName ? `${event.assigneeId === userId ? "You" : event.assigneeName}` : null}
-                    {event.assigneeName && event.dueTime ? " · " : null}
-                    {event.dueTime ? `by ${event.dueTime}` : null}
-                    {event.assigneeName || event.dueTime ? " · " : null}
-                    added by {event.createdBy === userId ? "you" : event.createdByName ?? "a former member"}
-                  </p>
+                  <p className="mt-0.5 text-xs text-gray-600">{meta(event)}</p>
+                  {event.kind === "task" ? (
+                    <label className="mt-1.5 flex items-center gap-1.5 text-xs text-gray-600">
+                      <input type="checkbox" checked={event.done} onChange={() => void toggleDone(event)} className="h-3.5 w-3.5 accent-violet-600" aria-label={`Mark ${event.title} done`} /> Done
+                    </label>
+                  ) : null}
                 </div>
                 {team.role === "owner" || event.createdBy === userId ? (
-                  <button type="button" onClick={() => void remove(event)} className="grid h-6 w-6 place-items-center rounded-md text-gray-400 hover:bg-red-50 hover:text-red-600" aria-label={`Delete ${event.title}`}><i className="ti ti-trash text-sm" /></button>
+                  <button type="button" onClick={() => void remove(event)} className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-gray-400 opacity-0 hover:bg-red-50 hover:text-red-600 focus:opacity-100 group-hover:opacity-100" aria-label={`Delete ${event.title}`}><i className="ti ti-trash text-sm" /></button>
                 ) : null}
-              </div>
-            </article>
-          ))}
-        </div>
+              </article>
+            ))}
+          </div>
+        ) : <p className="text-sm text-gray-600">Nothing planned for this day yet.</p>}
 
         {adding ? (
           <AddItemForm
@@ -157,10 +168,10 @@ function TeamCalendar({ team, files, userId, tick, onFilesChanged }: Props) {
             onFilesChanged={onFilesChanged}
           />
         ) : (
-          <div className="mt-4 grid grid-cols-3 gap-2">
+          <div className="mt-1 flex flex-col gap-2">
             {(Object.keys(kinds) as TeamEventKind[]).map((key) => (
-              <button key={key} type="button" onClick={() => setAdding(key)} className="flex h-9 items-center justify-center gap-1 rounded-[10px] border border-gray-200 bg-white text-xs font-medium text-gray-800 hover:bg-gray-50">
-                <i className={`ti ti-plus text-sm`} /> {kinds[key].label}
+              <button key={key} type="button" onClick={() => setAdding(key)} className="h-10 rounded-[10px] border border-dashed border-gray-400 bg-white text-[13px] text-gray-900 hover:border-gray-600 hover:bg-gray-50">
+                {kinds[key].add}
               </button>
             ))}
           </div>
@@ -211,7 +222,7 @@ function AddItemForm({ kind, day, team, files, onCancel, onAdded, onFilesChanged
 
   const field = "h-9 w-full rounded-lg border border-gray-200 bg-white px-2.5 text-sm outline-none focus:border-gray-400";
   return (
-    <form onSubmit={(event) => void submit(event)} className="mt-4 flex flex-col gap-2.5 rounded-xl border border-gray-200 bg-white p-3">
+    <form onSubmit={(event) => void submit(event)} className="mt-1 flex flex-col gap-2.5 rounded-xl border border-gray-200 bg-white p-3">
       <p className="text-xs font-semibold text-gray-700">New {kinds[kind].label.toLowerCase()}</p>
       {kind === "doc" ? (
         <div className="flex gap-2">

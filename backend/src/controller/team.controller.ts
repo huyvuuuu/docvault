@@ -52,7 +52,7 @@ export const createEvent = handle(async (request, response) => { response.status
 export const patchEvent = handle((request) => setEventDone(param(request, "eventId"), userId(request), request.body?.done));
 export const deleteEvent = handle((request) => removeEvent(param(request, "eventId"), userId(request)));
 
-export const listFiles = handle((request) => getTeamFiles(param(request, "teamId"), userId(request)));
+export const listFiles = handle((request) => getTeamFiles(param(request, "teamId"), userId(request), request.query.q));
 export const uploadFiles = handle(async (request, response) => {
   const uploads = Array.isArray(request.files) ? request.files : [];
   const rawNames = request.body?.names;

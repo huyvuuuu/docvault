@@ -3,7 +3,8 @@ import type { Request, Response } from "express";
 import { getAuthenticatedUser } from "../middlewares/auth.middleware";
 import { AuthError } from "../service/auth.service";
 import { FileError } from "../service/file.service";
-import { describeLink, getLinkSettings, LinkError, openLink, resetLink, updateLinkSettings } from "../service/file-link.service";
+import { describeLink, fileForLink, getLinkSettings, LinkError, resetLink, updateLinkSettings } from "../service/file-link.service";
+import type { LinkKind } from "../respository/file-link.repository";
 import { PermissionError } from "../service/permission.service";
 import { getPreview, PreviewError } from "../service/preview.service";
 import { storage, StorageNotFoundError } from "../service/storage.service";
@@ -26,15 +27,22 @@ function fail(error: unknown, response: Response): void {
   response.status(500).json({ message: "Unable to open the link." });
 }
 
+const kindOf = (request: Request): LinkKind => {
+  const kind = param(request, "kind");
+  if (kind === "files") return "file";
+  if (kind === "folders") return "folder";
+  throw new LinkError(404, "Not found.");
+};
 export async function getSettings(request: Request, response: Response) {
-  try { response.json(await getLinkSettings(param(request, "fileId"), getAuthenticatedUser(request).id)); } catch (error) { fail(error, response); }
+  try { response.json(await getLinkSettings(kindOf(request), param(request, "itemId"), getAuthenticatedUser(request).id)); } catch (error) { fail(error, response); }
 }
 export async function patchSettings(request: Request, response: Response) {
-  try { response.json(await updateLinkSettings(param(request, "fileId"), getAuthenticatedUser(request).id, request.body ?? {})); } catch (error) { fail(error, response); }
+  try { response.json(await updateLinkSettings(kindOf(request), param(request, "itemId"), getAuthenticatedUser(request).id, request.body ?? {})); } catch (error) { fail(error, response); }
 }
 export async function postReset(request: Request, response: Response) {
-  try { response.json(await resetLink(param(request, "fileId"), getAuthenticatedUser(request).id)); } catch (error) { fail(error, response); }
+  try { response.json(await resetLink(kindOf(request), param(request, "itemId"), getAuthenticatedUser(request).id)); } catch (error) { fail(error, response); }
 }
+const fileParam = (request: Request) => (typeof request.query.file === "string" && request.query.file ? request.query.file : null);
 
 export async function getShared(request: Request, response: Response) {
   response.setHeader("Cache-Control", "no-store");
@@ -44,7 +52,7 @@ export async function getSharedContent(request: Request, response: Response) {
   // A reset or expired link must stop working at once, so nothing is kept in caches.
   response.setHeader("Cache-Control", "no-store");
   try {
-    const { file, canDownload } = await openLink(param(request, "token"), sessionOf(request));
+    const { file, canDownload } = await fileForLink(param(request, "token"), sessionOf(request), fileParam(request));
     const download = request.query.download === "1";
     if (download && !canDownload) throw new LinkError(403, "The owner turned off downloads for this link.");
     const object = await storage.getStream(file.storage_path);
@@ -57,7 +65,7 @@ export async function getSharedContent(request: Request, response: Response) {
 export async function getSharedPreview(request: Request, response: Response) {
   response.setHeader("Cache-Control", "no-store");
   try {
-    const { file } = await openLink(param(request, "token"), sessionOf(request));
+    const { file } = await fileForLink(param(request, "token"), sessionOf(request), fileParam(request));
     const preview = await getPreview(file);
     if (preview.kind === "html") { response.type("text/html").send(preview.html); return; }
     response.type(preview.contentType);

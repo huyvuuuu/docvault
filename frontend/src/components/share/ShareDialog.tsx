@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
-import { linkRequest, shareUrl, timeAgo, type LinkSettings } from "../../lib/shareLink";
-import type { DocFile } from "../../types/file";
+import { linkRequest, shareUrl, timeAgo, type LinkSettings, type ShareTarget } from "../../lib/shareLink";
 import FileTypeIcon from "../common/FileTypeIcon";
 
 const expiryChoices: { label: string; days: number | null }[] = [
   { label: "Never", days: null }, { label: "1 day", days: 1 }, { label: "7 days", days: 7 }, { label: "30 days", days: 30 },
 ];
 
-// The one share link of a file: copy it, choose who can open it, whether they can download, and when it stops working.
-function ShareDialog({ file, onClose }: { file: DocFile; onClose: () => void }) {
+// The one share link of a file or folder: copy it, choose who can open it, whether they can download, and when it stops working.
+function ShareDialog({ item, onClose }: { item: ShareTarget; onClose: () => void }) {
+  const base = `/${item.kind}s/${item.id}`;
+  const noun = item.kind === "folder" ? "folder" : "file";
   const { token, user, workspaceAccess, notify, fileTree } = useWorkspace();
   const [settings, setSettings] = useState<LinkSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -17,13 +18,13 @@ function ShareDialog({ file, onClose }: { file: DocFile; onClose: () => void }) 
   const [expiryDays, setExpiryDays] = useState<number | null | undefined>(undefined);
 
   useEffect(() => {
-    void linkRequest<LinkSettings>(`/files/${file.id}`, token).then(setSettings).catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Unable to load the link."));
-  }, [file.id, token]);
+    void linkRequest<LinkSettings>(base, token).then(setSettings).catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Unable to load the link."));
+  }, [base, token]);
 
   const save = async (patch: Record<string, unknown>) => {
     setSaving(true);
     try {
-      setSettings(await linkRequest<LinkSettings>(`/files/${file.id}`, token, { method: "PATCH", body: JSON.stringify(patch) }));
+      setSettings(await linkRequest<LinkSettings>(base, token, { method: "PATCH", body: JSON.stringify(patch) }));
       void fileTree.refreshTree(true);
     } catch (saveError) { notify(saveError instanceof Error ? saveError.message : "Unable to save.", true); }
     finally { setSaving(false); }
@@ -31,11 +32,11 @@ function ShareDialog({ file, onClose }: { file: DocFile; onClose: () => void }) 
   const copy = async () => {
     if (!settings) return;
     await navigator.clipboard.writeText(shareUrl(settings.token)).catch(() => undefined);
-    notify(settings.access === "anyone" ? "Link copied. Anyone with it can open the file." : "Link copied. Only people with access to your workspace can open it.");
+    notify(settings.access === "anyone" ? `Link copied. Anyone with it can open the ${noun}.` : "Link copied. Only people with access to your workspace can open it.");
   };
   const reset = async () => {
     if (!window.confirm("Make a new link? The current link stops working for everyone.")) return;
-    try { setSettings(await linkRequest<LinkSettings>(`/files/${file.id}/reset`, token, { method: "POST" })); notify("New link made. The old one no longer works."); }
+    try { setSettings(await linkRequest<LinkSettings>(`${base}/reset`, token, { method: "POST" })); notify("New link made. The old one no longer works."); }
     catch (resetError) { notify(resetError instanceof Error ? resetError.message : "Unable to reset.", true); }
   };
 
@@ -45,12 +46,12 @@ function ShareDialog({ file, onClose }: { file: DocFile; onClose: () => void }) 
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-gray-900/40 p-4" onClick={onClose}>
-      <section role="dialog" aria-label={`Share ${file.name}`} onClick={(event) => event.stopPropagation()} className="flex w-full max-w-130 flex-col gap-5 rounded-[18px] bg-white p-6 shadow-2xl">
+      <section role="dialog" aria-label={`Share ${item.name}`} onClick={(event) => event.stopPropagation()} className="flex w-full max-w-130 flex-col gap-5 rounded-[18px] bg-white p-6 shadow-2xl">
         <div className="flex items-start gap-3">
-          <FileTypeIcon type={file.type} size={34} />
+          {item.kind === "folder" ? <span className="grid h-8.5 w-8.5 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600"><i className="ti ti-folder text-xl" /></span> : <FileTypeIcon type={item.type ?? "other"} size={34} />}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[17px] font-semibold text-gray-950">Share “{file.name}”</p>
-            <p className="text-[13px] text-gray-500">One link for this file. Change who can open it any time.</p>
+            <p className="truncate text-[17px] font-semibold text-gray-950">Share “{item.name}”</p>
+            <p className="text-[13px] text-gray-500">One link for this {noun}{item.kind === "folder" ? " and everything in it" : ""}. Change who can open it any time.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="grid h-8 w-8 place-items-center rounded-lg text-gray-500 hover:bg-gray-100"><i className="ti ti-x text-lg" /></button>
         </div>
@@ -114,7 +115,7 @@ function ShareDialog({ file, onClose }: { file: DocFile; onClose: () => void }) 
                 <div key={member.id} className="flex items-center gap-2.5">
                   <span className="grid h-8 w-8 place-items-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-800">{member.name[0]?.toUpperCase()}</span>
                   <span className="min-w-0 flex-1 truncate text-sm text-gray-800">{member.name} <span className="text-xs text-gray-400">· {member.user_code}</span></span>
-                  <span className="text-xs text-gray-500">{file.visibility === "public" ? (member.permission === "view_download" ? "Can view & download" : "Can view") : "No access (private file)"}</span>
+                  <span className="text-xs text-gray-500">{item.visibility === "public" ? (member.permission === "view_download" ? "Can view & download" : "Can view") : `No access (private ${noun})`}</span>
                 </div>
               ))}
             </div>

@@ -4,11 +4,12 @@ import { createAuthUser, getOwnedWorkspaceId } from "../respository/auth.reposit
 import {
   addMember, createTeam, createTeamEvent, createTeamFile, deleteTeamEvent, deleteTeamFile, findRole, findTeam, findTeamByInvite,
   findTeamEvent, findTeamFile, listMembers, listTeamEvents, listTeamFiles, listTeamsForUser, removeMember, renameTeam,
-  setInviteEnabled, setInviteToken, setTeamEventDone,
+  searchTeamFileIds, setInviteEnabled, setInviteToken, setTeamEventDone,
   type TeamEventRecord, type TeamFileRecord,
 } from "../respository/team.repository";
 import { createSession, readSession, type AuthUser } from "./auth.service";
 import { getFileType } from "./file.service";
+import { extractDocumentText } from "./document-index.service";
 import { newStorageKey, storage } from "./storage.service";
 
 export class TeamError extends Error { constructor(public readonly statusCode: number, message: string) { super(message); } }
@@ -167,9 +168,18 @@ export async function removeEvent(eventId: string, userId: string) {
   await deleteTeamEvent(event.id);
 }
 
-export async function getTeamFiles(teamId: string, userId: string) {
+export async function getTeamFiles(teamId: string, userId: string, queryInput: unknown) {
   await requireTeamMember(teamId, userId);
-  return (await listTeamFiles(teamId)).map(toFile);
+  const files = (await listTeamFiles(teamId)).map(toFile);
+  const query = text(queryInput, 200);
+  if (!query) return files;
+  const matches = new Set(await searchTeamFileIds(teamId, query));
+  return files.filter((file) => matches.has(file.id));
+}
+
+// Text from inside a document, so the archive search finds it. Files that cannot be read are still added.
+async function readText(name: string, filePath: string): Promise<string | null> {
+  try { return (await extractDocumentText(name, filePath)).slice(0, 500_000) || null; } catch { return null; }
 }
 
 export async function addTeamFiles(teamId: string, userId: string, uploads: Express.Multer.File[], names: string[], collectionInput: unknown) {
@@ -181,8 +191,9 @@ export async function addTeamFiles(teamId: string, userId: string, uploads: Expr
     for (const [index, upload] of uploads.entries()) {
       const name = (names[index] || upload.originalname).replaceAll("\\", "/").split("/").filter(Boolean).pop() || "file";
       const storagePath = newStorageKey();
+      const contentText = await readText(name, upload.path);
       await storage.putFile(storagePath, upload.path, upload.mimetype || undefined);
-      const id = await createTeamFile({ teamId, collection, name, fileType: getFileType(name), mimeType: upload.mimetype || null, sizeBytes: upload.size, storagePath, addedBy: userId });
+      const id = await createTeamFile({ teamId, collection, name, fileType: getFileType(name), mimeType: upload.mimetype || null, sizeBytes: upload.size, storagePath, addedBy: userId, contentText });
       added.push(toFile((await findTeamFile(id))!));
     }
     return added;
@@ -200,7 +211,8 @@ export async function getTeamFileFor(fileId: string, userId: string) {
 
 export async function removeTeamFile(fileId: string, userId: string) {
   const { file, role } = await getTeamFileFor(fileId, userId);
-  if (role !== "owner" && file.added_by !== userId) throw new TeamError(403, "Only the person who added this file or the owner can delete it.");
+  // The archive keeps files long-term: only the owner removes them.
+  if (role !== "owner") throw new TeamError(403, "Only the team owner can delete files from the archive.");
   await deleteTeamFile(file.id);
   await storage.remove(file.storage_path).catch(() => undefined);
 }

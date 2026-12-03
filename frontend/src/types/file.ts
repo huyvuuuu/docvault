@@ -20,6 +20,8 @@ export type Folder = {
   defaultOpen: boolean;
   date: string;
   visibility: Visibility;
+  /** The folder has a share link anyone can open right now. */
+  linkOn?: boolean;
   files: DocFile[];
   children: Folder[];
 };

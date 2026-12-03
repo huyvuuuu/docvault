@@ -1,6 +1,6 @@
 import { NavLink } from "react-router-dom";
 import Logo from "../common/Logo";
-import type { TeamSummary } from "../../lib/teamApi";
+import { teamColor, type TeamSummary } from "../../lib/teamApi";
 
 type SidebarProps = {
   compact: boolean;
@@ -69,30 +69,32 @@ function Sidebar({ compact, onExpand, onCollapse, onLogout, user, inboxCount, in
         ))}
       </nav>
 
-      <div className={`mt-4 flex min-h-0 flex-col ${compact ? "items-center" : ""}`}>
-        <div className={`mb-1 flex items-center ${compact ? "" : "px-3"}`}>
-          {compact ? null : <span className="flex-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">Teams</span>}
-          <button type="button" onClick={onCreateTeam} className="grid h-6 w-6 place-items-center rounded-md text-gray-500 hover:bg-gray-200/70 hover:text-gray-900" title="New team" aria-label="New team">
-            <i className="ti ti-plus text-sm" />
-          </button>
-        </div>
-        <div className="flex min-h-0 flex-col gap-0.5 overflow-y-auto">
-          {teams.map((team) => (
+      <div className={`mt-4 flex min-h-0 flex-col gap-0.5 ${compact ? "items-center" : ""}`}>
+        {compact ? <div className="mx-auto mb-1 h-px w-8 bg-gray-200" /> : <p className="mx-3 mb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-600">Teams</p>}
+        <div className={`flex min-h-0 flex-col gap-0.5 overflow-y-auto ${compact ? "items-center" : ""}`}>
+          {teams.map((team, index) => (
             <NavLink
               key={team.id}
               to={`/workspace/teams/${team.id}`}
               title={compact ? team.name : undefined}
               className={({ isActive }) =>
-                `flex h-9 items-center gap-2.5 rounded-[10px] text-sm ${compact ? "w-10 justify-center" : "px-3"} ${isActive ? "bg-[#e9e7e0] font-semibold text-gray-950" : "text-gray-600 hover:bg-gray-200/60"}`
+                `flex h-9.5 shrink-0 items-center gap-2.5 rounded-[10px] text-sm ${compact ? "w-10 justify-center" : "px-3"} ${isActive ? "bg-[#e9e7e0] font-semibold text-gray-950" : "text-gray-700 hover:bg-gray-200/60"}`
               }
             >
-              <span className="grid h-5.5 w-5.5 shrink-0 place-items-center rounded-md bg-blue-600 text-[11px] font-bold text-white">{team.name[0]?.toUpperCase()}</span>
+              <span className={`grid h-5.5 w-5.5 shrink-0 place-items-center rounded-md text-[11px] font-bold ${teamColor(index)}`}>{team.name[0]?.toUpperCase()}</span>
               {compact ? null : <span className="flex-1 truncate">{team.name}</span>}
-              {compact ? null : <span className="text-[11px] text-gray-400">{team.memberCount}</span>}
             </NavLink>
           ))}
-          {!teams.length && !compact ? <p className="px-3 py-1 text-xs text-gray-400">No teams yet.</p> : null}
         </div>
+        <button
+          type="button"
+          onClick={onCreateTeam}
+          title={compact ? "New team" : undefined}
+          aria-label="New team"
+          className={`flex h-9.5 shrink-0 items-center rounded-[10px] text-sm text-blue-600 hover:bg-gray-200/60 hover:text-blue-700 ${compact ? "w-10 justify-center" : "px-3"}`}
+        >
+          {compact ? <i className="ti ti-plus text-lg" /> : "+ New team"}
+        </button>
       </div>
 
       <div className={`mt-auto flex items-center gap-2.5 border-t border-gray-200 pt-3 ${compact ? "flex-col" : "px-1.5"}`}>

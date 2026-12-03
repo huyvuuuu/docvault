@@ -8,6 +8,8 @@ export type FolderRecord = {
   created_at: string;
   updated_at: string | null;
   deleted_at: string | null;
+  /** Set by the tree query: the folder has a share link anyone can open right now. */
+  link_on?: boolean;
 };
 
 export type CreateFolderInput = {

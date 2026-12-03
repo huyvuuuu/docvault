@@ -74,3 +74,7 @@ export function uploadTeamFiles(teamId: string, token: string | null, files: Fil
 
 const avatarColors = ["bg-gray-900 text-white", "bg-indigo-100 text-indigo-800", "bg-pink-100 text-pink-800", "bg-green-100 text-green-800", "bg-amber-100 text-amber-800"];
 export const avatarClass = (index: number) => avatarColors[index % avatarColors.length];
+
+// Team badge colours, in the order teams are listed.
+const teamColors = ["bg-blue-600 text-white", "bg-amber-500 text-gray-900", "bg-green-600 text-white", "bg-pink-600 text-white", "bg-violet-600 text-white"];
+export const teamColor = (index: number) => teamColors[Math.max(0, index) % teamColors.length];

@@ -299,3 +299,18 @@ CREATE TABLE IF NOT EXISTS file_links (
   last_opened_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- One share link per folder, same rules as file_links. Opening it shows the files inside.
+CREATE TABLE IF NOT EXISTS folder_links (
+  folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,
+  token TEXT NOT NULL UNIQUE,
+  access TEXT NOT NULL DEFAULT 'restricted' CHECK (access IN ('anyone', 'restricted')),
+  allow_download BOOLEAN NOT NULL DEFAULT TRUE,
+  expires_at TIMESTAMPTZ,
+  open_count INTEGER NOT NULL DEFAULT 0,
+  last_opened_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Text read from archive files so the archive search finds words inside them.
+ALTER TABLE team_files ADD COLUMN IF NOT EXISTS content_text TEXT;

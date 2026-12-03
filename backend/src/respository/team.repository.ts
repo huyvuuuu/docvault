@@ -36,12 +36,17 @@ const updateInvite = db.prepare("UPDATE teams SET invite_token = ? WHERE id = ?"
 const updateInviteEnabled = db.prepare("UPDATE teams SET invite_enabled = ? WHERE id = ?");
 const updateName = db.prepare("UPDATE teams SET name = ? WHERE id = ?");
 
-const fileColumns = "f.*, u.name AS added_by_name";
+const fileColumns = "f.id, f.team_id, f.collection, f.name, f.file_type, f.mime_type, f.size_bytes, f.storage_path, f.added_by, f.created_at, u.name AS added_by_name";
 const selectFiles = db.prepare(`SELECT ${fileColumns} FROM team_files f LEFT JOIN users u ON u.id = f.added_by WHERE f.team_id = ? ORDER BY f.created_at DESC, f.id`);
 const selectFile = db.prepare(`SELECT ${fileColumns} FROM team_files f LEFT JOIN users u ON u.id = f.added_by WHERE f.id = ?`);
 const insertFile = db.prepare(`
-  INSERT INTO team_files (id, team_id, collection, name, file_type, mime_type, size_bytes, storage_path, added_by)
-  VALUES (@id, @teamId, @collection, @name, @fileType, @mimeType, @sizeBytes, @storagePath, @addedBy)
+  INSERT INTO team_files (id, team_id, collection, name, file_type, mime_type, size_bytes, storage_path, added_by, content_text)
+  VALUES (@id, @teamId, @collection, @name, @fileType, @mimeType, @sizeBytes, @storagePath, @addedBy, @contentText)
+`);
+// Names and the text read from inside the files.
+const searchFiles = db.prepare(`
+  SELECT id FROM team_files
+  WHERE team_id = ? AND (name ILIKE ? ESCAPE '\' OR content_text ILIKE ? ESCAPE '\')
 `);
 const deleteFileStatement = db.prepare("DELETE FROM team_files WHERE id = ?");
 
@@ -84,11 +89,15 @@ export const listTeamFiles = (teamId: string) => selectFiles.all<TeamFileRecord>
 export const findTeamFile = (fileId: string) => selectFile.get<TeamFileRecord>(fileId);
 export async function createTeamFile(input: {
   teamId: string; collection: string | null; name: string; fileType: string; mimeType: string | null;
-  sizeBytes: number; storagePath: string; addedBy: string;
+  sizeBytes: number; storagePath: string; addedBy: string; contentText: string | null;
 }): Promise<string> {
   const id = randomUUID();
   await insertFile.run({ id, ...input });
   return id;
+}
+export async function searchTeamFileIds(teamId: string, query: string): Promise<string[]> {
+  const pattern = `%${query.replace(/[\\%_]/g, (char) => "\\" + char)}%`;
+  return (await searchFiles.all<{ id: string }>(teamId, pattern, pattern)).map((row) => row.id);
 }
 export async function deleteTeamFile(fileId: string): Promise<void> { await deleteFileStatement.run(fileId); }
 

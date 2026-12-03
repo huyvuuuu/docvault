@@ -12,7 +12,8 @@ import { isDemo } from "../lib/demo";
 import { defaultDeviceName, describeBrowser } from "../lib/device";
 import { cleanSendItemIds, getSendItems } from "../lib/sendItems";
 import { pendingJoinKey, returnToKey, teamRequest, teamsChanged, type TeamSummary } from "../lib/teamApi";
-import type { DocFile, Folder } from "../types/file";
+import type { Folder } from "../types/file";
+import type { ShareTarget } from "../lib/shareLink";
 import ShareDialog from "../components/share/ShareDialog";
 import Sidebar from "../components/layout/Sidebar";
 import ActivityTray from "../components/common/ActivityTray";
@@ -42,7 +43,7 @@ function WorkspacePage() {
   const [inboxCount, setInboxCount] = useState(0);
   const [incomingRequestCount, setIncomingRequestCount] = useState(0);
   const [syncDetailsFolderId, setSyncDetailsFolderId] = useState<string | null>(null);
-  const [shareFile, setShareFile] = useState<DocFile | null>(null);
+  const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
 
   const ownWorkspaceId = user?.workspaceId ?? "";
   const activeWorkspaceId = sharedMatch?.params.workspaceId ?? ownWorkspaceId;
@@ -176,7 +177,7 @@ function WorkspacePage() {
     <WorkspaceProvider
       value={{
         token, user, activeWorkspaceId, sharedAccess, fileTree, multiSelect, trash, workspaceAccess, localSync,
-        inboxCount, incomingRequestCount, refreshInboxCount, refreshIncomingRequestCount, notify, openSend, openShare: (file) => { if (!isDemo) setShareFile(file); },
+        inboxCount, incomingRequestCount, refreshInboxCount, refreshIncomingRequestCount, notify, openSend, openShare: (item) => { if (!isDemo) setShareTarget(item); }, teams,
         openSyncDetails: setSyncDetailsFolderId, leaveWorkspace, changeMemberPermission, revokeMemberAccess,
       }}
     >
@@ -200,7 +201,7 @@ function WorkspacePage() {
 
         <ActivityTray />
 
-        {shareFile ? <ShareDialog file={shareFile} onClose={() => setShareFile(null)} /> : null}
+        {shareTarget ? <ShareDialog item={shareTarget} onClose={() => setShareTarget(null)} /> : null}
 
         {sendOpen ? (
           <div className="fixed inset-0 z-40 grid place-items-center bg-gray-900/40 p-4" onClick={() => setSendOpen(false)}>
