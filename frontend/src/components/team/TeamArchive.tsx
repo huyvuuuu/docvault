@@ -2,22 +2,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useWorkspace } from "../../context/WorkspaceContext";
 import { track, withPending, useIsPending } from "../../lib/activity";
 import { avatarClass, teamFileUrl, teamRequest, uploadTeamFiles, type TeamDetail, type TeamFile } from "../../lib/teamApi";
-import type { FileType } from "../../types/file";
+import FileTypeIcon from "../common/FileTypeIcon";
 
 type Props = { team: TeamDetail; files: TeamFile[]; userId: string; onChanged: () => Promise<void> };
-
-// Small coloured type labels from the design.
-const typeBadges: Partial<Record<FileType, { label: string; className: string }>> = {
-  pdf: { label: "PDF", className: "bg-red-50 text-red-700" },
-  docx: { label: "DOC", className: "bg-blue-100 text-blue-900" },
-  xlsx: { label: "XLS", className: "bg-green-100 text-green-800" },
-  pptx: { label: "PPT", className: "bg-orange-100 text-orange-800" },
-  png: { label: "IMG", className: "bg-pink-100 text-pink-800" },
-  jpg: { label: "IMG", className: "bg-pink-100 text-pink-800" },
-  md: { label: "TXT", className: "bg-gray-100 text-gray-700" },
-  zip: { label: "ZIP", className: "bg-violet-100 text-violet-800" },
-};
-const badgeFor = (type: FileType) => typeBadges[type] ?? { label: "FILE", className: "bg-gray-100 text-gray-700" };
 
 function addedWhen(iso: string): string {
   const date = new Date(iso);
@@ -159,11 +146,10 @@ function TeamArchive({ team, files, userId, onChanged }: Props) {
 
 function ArchiveRow({ file, who, avatar, canDelete, token, onDelete }: { file: TeamFile; who: string; avatar: string; canDelete: boolean; token: string | null; onDelete: () => void }) {
   const pending = useIsPending(file.id);
-  const badge = badgeFor(file.type);
   return (
     <div className={`group grid grid-cols-[minmax(0,2.4fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_minmax(0,1fr)] items-center border-t border-[#f1f0ec] text-sm hover:bg-gray-50 ${pending ? "item-pending" : ""}`}>
       <span className="flex min-w-0 items-center gap-2.5 px-3.5 py-2.75">
-        <span className={`grid h-5.5 w-8.5 shrink-0 place-items-center rounded-md text-[10px] font-bold ${badge.className}`}>{badge.label}</span>
+        <FileTypeIcon type={file.type} size={22} />
         <a href={teamFileUrl(file.id, token)} target="_blank" rel="noreferrer" className="truncate text-gray-900 hover:text-blue-700 hover:underline" aria-label={`Open ${file.name}`}>{file.name}</a>
       </span>
       <span className="truncate px-3.5 py-2.75 text-gray-700">{file.collection ?? "—"}</span>
