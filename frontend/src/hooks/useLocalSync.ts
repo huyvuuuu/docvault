@@ -1,3 +1,4 @@
+import { isDemo } from "../lib/demo";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { describeBrowser, getDevice, saveDeviceName, type Device } from "../lib/device";
 import { emptySyncState, LocalFolderGoneError, runSync, trashServerFolder, type SyncState } from "../lib/localSync";
@@ -280,7 +281,7 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
   }, [persist, syncLink]);
 
   const connect = useCallback(async () => {
-    if (!window.showDirectoryPicker) return;
+    if (!window.showDirectoryPicker || isDemo) return;
     try {
       const handle = await window.showDirectoryPicker({ id: "docvault-sync", mode: "readwrite" });
       for (const existing of [...stored.current]) {

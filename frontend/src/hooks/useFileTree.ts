@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { DocFile, FileTreeData, Folder, Visibility } from "../types/file";
 import { apiFetch, apiUrl } from "../lib/api";
+import { isDemo } from "../lib/demo";
 import { formatBytes, plural, track, updateActivity, withPending } from "../lib/activity";
 
 const emptyTree: FileTreeData = { folders: [], rootFiles: [] };
@@ -278,7 +279,7 @@ export function useFileTree(workspaceId: string, token: string | null) {
   };
 
   const uploadFiles = async (files: File[], parentFolderId: string | null = null): Promise<DocFile[]> => {
-    if (!files.length) {
+    if (!files.length || isDemo) {
       return [];
     }
     const existingFileIds = new Set(allFiles.map((file) => file.id));

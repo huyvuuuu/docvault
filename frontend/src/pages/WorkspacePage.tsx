@@ -8,6 +8,7 @@ import { useMultiSelect } from "../hooks/useMultiSelect";
 import { useTrash } from "../hooks/useTrash";
 import { useWorkspaceAccess, type SharedMember } from "../hooks/useWorkspaceAccess";
 import { apiFetch } from "../lib/api";
+import { isDemo } from "../lib/demo";
 import { defaultDeviceName, describeBrowser } from "../lib/device";
 import { cleanSendItemIds, getSendItems } from "../lib/sendItems";
 import type { Folder } from "../types/file";
@@ -44,6 +45,7 @@ function WorkspacePage() {
   const activeWorkspaceId = sharedMatch?.params.workspaceId ?? ownWorkspaceId;
 
   const notify = useCallback((message: string, danger = false) => {
+    if (isDemo) return;
     setNotice({ message, danger });
     window.setTimeout(() => setNotice(null), 3600);
   }, []);

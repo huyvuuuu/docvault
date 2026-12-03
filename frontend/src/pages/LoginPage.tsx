@@ -3,10 +3,11 @@ import type { FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { apiFetch, apiUrl } from "../lib/api";
 import { useAuth } from "../context/AuthContext";
+import { demoToken, demoUser, isDemo } from "../lib/demo";
 
 function LoginPage() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, completeLogin } = useAuth();
   const [email, setEmail] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -15,12 +16,14 @@ function LoginPage() {
   }, [navigate, user]);
 
   const continueWithGoogle = () => {
+    if (isDemo) { void completeLogin(demoToken, demoUser); return; }
     window.location.assign(apiUrl("/api/auth/google"));
   };
 
   const continueWithEmail = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
+    if (isDemo) { void completeLogin(demoToken, demoUser); return; }
     void apiFetch("/api/auth/email/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) }).then(async (response) => {
       if (!response.ok) { const body = (await response.json().catch(() => ({}))) as { message?: string }; throw new Error(body.message ?? "Unable to send code."); }
       navigate("/verify", { state: { email } });

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DragEvent, FormEvent } from "react";
 import { apiFetch } from "../../lib/api";
 import { useAuth } from "../../context/AuthContext";
+import { isDemo } from "../../lib/demo";
 
 type ChatPanelProps = {
   /** A pixel width for a side panel, or "fluid" to fill the screen it is on. */
@@ -166,6 +167,7 @@ function ChatPanel({
 
   const sendMessage = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isDemo) return;
     const value = text.trim();
     const attachmentIds = [...new Set(chatAttachments.map((file) => file.id))];
     const messageAttachedFileIds = attachmentIds.length > 0 ? [] : [...new Set(attachedFileIds)];
