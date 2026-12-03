@@ -30,7 +30,7 @@ function ActivityTray() {
   if (!activities.length || isDemo) return null;
 
   return (
-    <div className="pointer-events-none fixed bottom-4 right-4 z-[60] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2" aria-live="polite">
+    <div className="pointer-events-none fixed bottom-4 right-4 z-60 flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2" aria-live="polite">
       {activities.slice(-5).map((activity) => (
         <ActivityCard key={activity.id} activity={activity} now={Math.max(now, activity.startedAt)} />
       ))}

@@ -308,7 +308,7 @@ export function useFileTree(workspaceId: string, token: string | null) {
       (loaded, total) => updateActivity(activityId, { loaded, total, progress: Math.min(0.99, loaded / total) }),
       () => updateActivity(activityId, { progress: undefined, detail: "Saving on server…" }),
     );
-    let payload: FileTreeData & { message?: string } = {} as FileTreeData & { message?: string };
+    let payload: FileTreeData & { message?: string };
     try {
       payload = (response.text ? JSON.parse(response.text) : {}) as FileTreeData & { message?: string };
     } catch {
