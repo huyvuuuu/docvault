@@ -6,10 +6,10 @@ import { dayKey, parseDay, teamFileUrl, teamRequest, uploadTeamFiles, type TeamD
 type Props = { team: TeamDetail; files: TeamFile[]; userId: string; tick: number; onFilesChanged: () => Promise<void> };
 
 // Colours and words from the design: blue documents, amber notes, purple tasks.
-const kinds: Record<TeamEventKind, { label: string; badge: string; legend: string; chip: string; swatch: string; add: string }> = {
-  doc: { label: "Document", badge: "DOC", legend: "Document", chip: "bg-blue-100 text-blue-900", swatch: "bg-blue-100 border-blue-900", add: "+ Attach a document" },
-  note: { label: "Note", badge: "NOTE", legend: "Note", chip: "bg-amber-100 text-amber-900", swatch: "bg-amber-100 border-amber-900", add: "+ Write a note" },
-  task: { label: "Task", badge: "TASK", legend: "Task / deadline", chip: "bg-violet-100 text-violet-900", swatch: "bg-violet-100 border-violet-900", add: "+ Add a task for someone" },
+const kinds: Record<TeamEventKind, { label: string; icon: string; legend: string; chip: string; swatch: string; add: string }> = {
+  doc: { label: "Document", icon: "ti-file-text", legend: "Document", chip: "bg-teal-100 text-teal-900", swatch: "bg-teal-100 border-teal-900", add: "+ Attach a document" },
+  note: { label: "Note", icon: "ti-notes", legend: "Note", chip: "bg-amber-100 text-amber-900", swatch: "bg-amber-100 border-amber-900", add: "+ Write a note" },
+  task: { label: "Task", icon: "ti-checkbox", legend: "Task / deadline", chip: "bg-violet-100 text-violet-900", swatch: "bg-violet-100 border-violet-900", add: "+ Add a task for someone" },
 };
 const weekdays = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -135,7 +135,7 @@ function TeamCalendar({ team, files, userId, tick, onFilesChanged }: Props) {
           <div className="flex flex-col gap-2.5">
             {dayEvents.map((event) => (
               <article key={event.id} className="group flex gap-2.5 rounded-xl border border-gray-200 bg-white p-3">
-                <span className={`grid h-5.5 shrink-0 place-items-center rounded-md px-1.5 text-[10px] font-bold ${kinds[event.kind].chip}`}>{kinds[event.kind].badge}</span>
+                <span title={kinds[event.kind].label} className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg ${kinds[event.kind].chip}`}><i className={`ti ${kinds[event.kind].icon} text-[17px]`} aria-hidden="true" /></span>
                 <div className="min-w-0 flex-1">
                   <p className={`text-sm font-semibold text-gray-900 ${event.done ? "line-through opacity-60" : ""}`}>{event.title}</p>
                   {event.details ? <p className="mt-0.5 whitespace-pre-wrap text-xs text-gray-700">{event.details}</p> : null}
