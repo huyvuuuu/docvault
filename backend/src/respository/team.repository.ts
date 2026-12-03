@@ -1,0 +1,106 @@
+import { randomUUID } from "node:crypto";
+import { db } from "../db/database";
+
+export type TeamRecord = { id: string; name: string; owner_id: string; invite_token: string; invite_enabled: boolean; created_at: string };
+export type TeamSummaryRecord = { id: string; name: string; role: "owner" | "member"; member_count: number };
+export type TeamMemberRecord = { user_id: string; name: string; user_code: string; role: "owner" | "member"; joined_at: string };
+export type TeamFileRecord = {
+  id: string; team_id: string; collection: string | null; name: string; file_type: string; mime_type: string | null;
+  size_bytes: number; storage_path: string; added_by: string | null; added_by_name: string | null; created_at: string;
+};
+export type TeamEventRecord = {
+  id: string; team_id: string; day: string; kind: "doc" | "note" | "task"; title: string; details: string | null;
+  file_id: string | null; file_name: string | null; assignee_id: string | null; assignee_name: string | null;
+  due_time: string | null; done: boolean; created_by: string | null; created_by_name: string | null; created_at: string;
+};
+
+const insertTeam = db.prepare("INSERT INTO teams (id, name, owner_id, invite_token) VALUES (@id, @name, @ownerId, @inviteToken)");
+const insertMember = db.prepare("INSERT INTO team_members (team_id, user_id, role) VALUES (?, ?, ?) ON CONFLICT DO NOTHING");
+const selectTeam = db.prepare("SELECT * FROM teams WHERE id = ?");
+const selectTeamByInvite = db.prepare("SELECT * FROM teams WHERE invite_token = ?");
+const selectRole = db.prepare("SELECT role FROM team_members WHERE team_id = ? AND user_id = ?");
+const selectTeamsForUser = db.prepare(`
+  SELECT t.id, t.name, m.role, (SELECT count(*)::int FROM team_members x WHERE x.team_id = t.id) AS member_count
+  FROM team_members m JOIN teams t ON t.id = m.team_id
+  WHERE m.user_id = ?
+  ORDER BY t.created_at, t.id
+`);
+const selectMembers = db.prepare(`
+  SELECT m.user_id, u.name, u.user_code, m.role, m.joined_at
+  FROM team_members m JOIN users u ON u.id = m.user_id
+  WHERE m.team_id = ?
+  ORDER BY (m.role = 'owner') DESC, m.joined_at, u.name
+`);
+const deleteMemberStatement = db.prepare("DELETE FROM team_members WHERE team_id = ? AND user_id = ?");
+const updateInvite = db.prepare("UPDATE teams SET invite_token = ? WHERE id = ?");
+const updateInviteEnabled = db.prepare("UPDATE teams SET invite_enabled = ? WHERE id = ?");
+const updateName = db.prepare("UPDATE teams SET name = ? WHERE id = ?");
+
+const fileColumns = "f.*, u.name AS added_by_name";
+const selectFiles = db.prepare(`SELECT ${fileColumns} FROM team_files f LEFT JOIN users u ON u.id = f.added_by WHERE f.team_id = ? ORDER BY f.created_at DESC, f.id`);
+const selectFile = db.prepare(`SELECT ${fileColumns} FROM team_files f LEFT JOIN users u ON u.id = f.added_by WHERE f.id = ?`);
+const insertFile = db.prepare(`
+  INSERT INTO team_files (id, team_id, collection, name, file_type, mime_type, size_bytes, storage_path, added_by)
+  VALUES (@id, @teamId, @collection, @name, @fileType, @mimeType, @sizeBytes, @storagePath, @addedBy)
+`);
+const deleteFileStatement = db.prepare("DELETE FROM team_files WHERE id = ?");
+
+const eventColumns = `e.*, f.name AS file_name, a.name AS assignee_name, c.name AS created_by_name`;
+const eventJoins = `FROM team_events e
+  LEFT JOIN team_files f ON f.id = e.file_id
+  LEFT JOIN users a ON a.id = e.assignee_id
+  LEFT JOIN users c ON c.id = e.created_by`;
+const selectEvents = db.prepare(`SELECT ${eventColumns} ${eventJoins} WHERE e.team_id = ? AND e.day >= ? AND e.day <= ? ORDER BY e.day, e.created_at, e.id`);
+const selectEvent = db.prepare(`SELECT ${eventColumns} ${eventJoins} WHERE e.id = ?`);
+const insertEvent = db.prepare(`
+  INSERT INTO team_events (id, team_id, day, kind, title, details, file_id, assignee_id, due_time, created_by)
+  VALUES (@id, @teamId, @day, @kind, @title, @details, @fileId, @assigneeId, @dueTime, @createdBy)
+`);
+const updateEventDone = db.prepare("UPDATE team_events SET done = ? WHERE id = ?");
+const deleteEventStatement = db.prepare("DELETE FROM team_events WHERE id = ?");
+
+export async function createTeam(name: string, ownerId: string, inviteToken: string): Promise<string> {
+  const id = randomUUID();
+  await db.transaction(async () => {
+    await insertTeam.run({ id, name, ownerId, inviteToken });
+    await insertMember.run(id, ownerId, "owner");
+  });
+  return id;
+}
+export const findTeam = (teamId: string) => selectTeam.get<TeamRecord>(teamId);
+export const findTeamByInvite = (token: string) => selectTeamByInvite.get<TeamRecord>(token);
+export async function findRole(teamId: string, userId: string): Promise<"owner" | "member" | null> {
+  return (await selectRole.get<{ role: "owner" | "member" }>(teamId, userId))?.role ?? null;
+}
+export const listTeamsForUser = (userId: string) => selectTeamsForUser.all<TeamSummaryRecord>(userId);
+export const listMembers = (teamId: string) => selectMembers.all<TeamMemberRecord>(teamId);
+export async function addMember(teamId: string, userId: string): Promise<void> { await insertMember.run(teamId, userId, "member"); }
+export async function removeMember(teamId: string, userId: string): Promise<void> { await deleteMemberStatement.run(teamId, userId); }
+export async function setInviteToken(teamId: string, token: string): Promise<void> { await updateInvite.run(token, teamId); }
+export async function setInviteEnabled(teamId: string, enabled: boolean): Promise<void> { await updateInviteEnabled.run(enabled, teamId); }
+export async function renameTeam(teamId: string, name: string): Promise<void> { await updateName.run(name, teamId); }
+
+export const listTeamFiles = (teamId: string) => selectFiles.all<TeamFileRecord>(teamId);
+export const findTeamFile = (fileId: string) => selectFile.get<TeamFileRecord>(fileId);
+export async function createTeamFile(input: {
+  teamId: string; collection: string | null; name: string; fileType: string; mimeType: string | null;
+  sizeBytes: number; storagePath: string; addedBy: string;
+}): Promise<string> {
+  const id = randomUUID();
+  await insertFile.run({ id, ...input });
+  return id;
+}
+export async function deleteTeamFile(fileId: string): Promise<void> { await deleteFileStatement.run(fileId); }
+
+export const listTeamEvents = (teamId: string, from: string, to: string) => selectEvents.all<TeamEventRecord>(teamId, from, to);
+export const findTeamEvent = (eventId: string) => selectEvent.get<TeamEventRecord>(eventId);
+export async function createTeamEvent(input: {
+  teamId: string; day: string; kind: string; title: string; details: string | null; fileId: string | null;
+  assigneeId: string | null; dueTime: string | null; createdBy: string;
+}): Promise<string> {
+  const id = randomUUID();
+  await insertEvent.run({ id, ...input });
+  return id;
+}
+export async function setTeamEventDone(eventId: string, done: boolean): Promise<void> { await updateEventDone.run(done, eventId); }
+export async function deleteTeamEvent(eventId: string): Promise<void> { await deleteEventStatement.run(eventId); }

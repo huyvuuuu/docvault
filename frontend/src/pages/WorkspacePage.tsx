@@ -11,6 +11,7 @@ import { apiFetch } from "../lib/api";
 import { isDemo } from "../lib/demo";
 import { defaultDeviceName, describeBrowser } from "../lib/device";
 import { cleanSendItemIds, getSendItems } from "../lib/sendItems";
+import { pendingJoinKey, teamRequest, teamsChanged, type TeamSummary } from "../lib/teamApi";
 import type { Folder } from "../types/file";
 import Sidebar from "../components/layout/Sidebar";
 import ActivityTray from "../components/common/ActivityTray";
@@ -77,6 +78,34 @@ function WorkspacePage() {
     const timer = window.setInterval(() => void refreshIncomingRequestCount(), 10_000);
     return () => { window.clearTimeout(first); window.clearInterval(timer); };
   }, [refreshIncomingRequestCount]);
+
+  const [teams, setTeams] = useState<TeamSummary[]>([]);
+  const refreshTeams = useCallback(async () => {
+    if (!token || isDemo) return;
+    try { setTeams(await teamRequest<TeamSummary[]>("", token)); } catch { /* keep the last list */ }
+  }, [token]);
+  useEffect(() => {
+    const first = window.setTimeout(() => void refreshTeams(), 0);
+    const timer = window.setInterval(() => void refreshTeams(), 30_000);
+    const onChanged = () => void refreshTeams();
+    window.addEventListener("stargate:teams-changed", onChanged);
+    return () => { window.clearTimeout(first); window.clearInterval(timer); window.removeEventListener("stargate:teams-changed", onChanged); };
+  }, [refreshTeams]);
+  // An invite link opened before signing in comes back here once the sign-in is done.
+  useEffect(() => {
+    const pending = localStorage.getItem(pendingJoinKey);
+    if (pending) { localStorage.removeItem(pendingJoinKey); navigate(`/join/${pending}`, { replace: true }); }
+  }, [navigate]);
+  const createTeam = async () => {
+    if (isDemo) return;
+    const name = window.prompt("Team name")?.trim();
+    if (!name) return;
+    try {
+      const created = await teamRequest<{ id: string }>("", token, { method: "POST", body: JSON.stringify({ name }) });
+      teamsChanged();
+      navigate(`/workspace/teams/${created.id}`);
+    } catch (error) { notify(error instanceof Error ? error.message : "Unable to create team.", true); }
+  };
 
   const localSync = useLocalSync({
     userCode: user?.userCode,
@@ -156,6 +185,8 @@ function WorkspacePage() {
           user={{ name: user.name, userCode: user.userCode }}
           inboxCount={inboxCount}
           incomingRequestCount={incomingRequestCount}
+          teams={teams}
+          onCreateTeam={() => void createTeam()}
         />
         <div className="relative flex min-w-0 flex-1 flex-col">
           <Outlet />

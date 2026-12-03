@@ -240,7 +240,7 @@ function toTreeFile(file: FileRecord): TreeFile {
   };
 }
 
-function getFileType(name: string): TreeFile["type"] {
+export function getFileType(name: string): TreeFile["type"] {
   const extension = path.extname(name).slice(1).toLowerCase();
   const typeByExtension: Record<string, TreeFile["type"]> = {
     pdf: "pdf",

@@ -12,6 +12,8 @@ import SearchView from "./pages/workspace/SearchView";
 import SentView from "./pages/workspace/SentView";
 import SharedView from "./pages/workspace/SharedView";
 import TrashView from "./pages/workspace/TrashView";
+import TeamView from "./pages/workspace/TeamView";
+import JoinTeamPage from "./pages/JoinTeamPage";
 
 function App() {
   return (
@@ -21,6 +23,7 @@ function App() {
           <Route path="/" element={<LoginPage />} />
           <Route path="/verify" element={<VerifyPage />} />
           <Route path="/auth/callback" element={<GoogleCallback />} />
+          <Route path="/join/:token" element={<JoinTeamPage />} />
           <Route path="/workspace" element={<ProtectedWorkspace />}>
             <Route index element={<FilesView />} />
             <Route path="search" element={<SearchView />} />
@@ -30,6 +33,9 @@ function App() {
             <Route path="sent" element={<SentView />} />
             <Route path="trash" element={<TrashView />} />
             <Route path="assistant" element={<AssistantView />} />
+            <Route path="teams/:teamId" element={<TeamView tab="calendar" />} />
+            <Route path="teams/:teamId/archive" element={<TeamView tab="archive" />} />
+            <Route path="teams/:teamId/members" element={<TeamView tab="members" />} />
             <Route path="*" element={<Navigate to="/workspace" replace />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />

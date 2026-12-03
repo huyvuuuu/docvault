@@ -34,7 +34,7 @@ function removeFromTree(data: FileTreeData, ids: Set<string>): FileTreeData {
 }
 
 // POST with upload progress (fetch cannot report how many bytes have been sent).
-function postWithProgress(url: string, body: FormData, token: string, onProgress: (loaded: number, total: number) => void, onSent: () => void) {
+export function postWithProgress(url: string, body: FormData, token: string, onProgress: (loaded: number, total: number) => void, onSent: () => void) {
   return new Promise<{ status: number; text: string }>((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open("POST", apiUrl(url));

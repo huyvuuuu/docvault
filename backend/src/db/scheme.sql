@@ -236,3 +236,54 @@ CREATE INDEX IF NOT EXISTS idx_ai_chat_sessions_user_id ON ai_chat_sessions(user
 CREATE INDEX IF NOT EXISTS idx_ai_chat_messages_session_id ON ai_chat_messages(session_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_ai_agent_approvals_user_status ON ai_agent_approvals(user_id, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_sync_links_user_id ON sync_links(user_id);
+
+-- Team spaces: a shared calendar and a long-term archive for a group, joined with an invite link.
+CREATE TABLE IF NOT EXISTS teams (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  invite_token TEXT NOT NULL UNIQUE,
+  invite_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS team_members (
+  team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  role TEXT NOT NULL DEFAULT 'member' CHECK (role IN ('owner', 'member')),
+  joined_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (team_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS team_members_user_idx ON team_members(user_id);
+
+-- Files stay when the person who added them leaves (added_by becomes NULL).
+CREATE TABLE IF NOT EXISTS team_files (
+  id TEXT PRIMARY KEY,
+  team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  collection TEXT,
+  name TEXT NOT NULL,
+  file_type TEXT NOT NULL,
+  mime_type TEXT,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  storage_path TEXT NOT NULL,
+  added_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS team_files_team_idx ON team_files(team_id, created_at DESC);
+
+-- Calendar entries. day is a plain 'YYYY-MM-DD' so it never shifts between time zones.
+CREATE TABLE IF NOT EXISTS team_events (
+  id TEXT PRIMARY KEY,
+  team_id TEXT NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+  day TEXT NOT NULL CHECK (day ~ '^\d{4}-\d{2}-\d{2}$'),
+  kind TEXT NOT NULL CHECK (kind IN ('doc', 'note', 'task')),
+  title TEXT NOT NULL,
+  details TEXT,
+  file_id TEXT REFERENCES team_files(id) ON DELETE SET NULL,
+  assignee_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  due_time TEXT,
+  done BOOLEAN NOT NULL DEFAULT FALSE,
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS team_events_team_day_idx ON team_events(team_id, day);

@@ -15,6 +15,7 @@ import workspaceRouter from "./route/workspace.route";
 import transferRouter from "./route/transfer.route";
 import aiRouter from "./route/ai.route";
 import syncRouter from "./route/sync.route";
+import teamRouter from "./route/team.route";
 
 const app = express();
 
@@ -34,6 +35,8 @@ const apiLimiter = rateLimit({ windowMs: 60_000, limit: 600, standardHeaders: "d
 const emailLimiter = rateLimit({ windowMs: 10 * 60_000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: tooMany });
 app.use("/api", apiLimiter);
 app.use("/api/auth/email", emailLimiter);
+// Joining by link can create guest accounts, so it gets the same tight limit.
+app.post("/api/teams/join/:token", emailLimiter);
 
 app.get("/api/health", (_request, response) => {
   response.json({ message: "Stargate backend is running." });
@@ -44,6 +47,7 @@ app.get("/auth/callback", webCallback);
 app.use("/api/auth", authRouter);
 app.use("/api/ai", aiRouter);
 app.use("/api/sync", syncRouter);
+app.use("/api/teams", teamRouter);
 app.use("/api/workspaces", workspaceRouter);
 app.use("/api/workspaces", transferRouter);
 
