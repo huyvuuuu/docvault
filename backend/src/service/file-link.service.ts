@@ -1,3 +1,4 @@
+// Lấy crypto, repository, đọc phiên, kiểm tra quyền
 import crypto from "node:crypto";
 import {
   ensureLink, findLinkByToken, listFolderContents, recordLinkOpen, replaceLinkToken, saveLinkSettings,
@@ -9,18 +10,24 @@ import { getDownloadableFile, getFileType } from "./file.service";
 import { readSession } from "./auth.service";
 import { requireWorkspaceOwner, requireWorkspaceView } from "./permission.service";
 
+// LinkError: mã HTTP + thông tin thêm (reason, ownerName)
 export class LinkError extends Error {
   constructor(public readonly statusCode: number, message: string, public readonly extra: Record<string, unknown> = {}) { super(message); }
 }
 
+// newToken: 9 byte ngẫu nhiên → base64url
+// expired: có hạn và hạn đã qua
 const newToken = () => crypto.randomBytes(9).toString("base64url");
 const expired = (link: LinkRecord) => Boolean(link.expires_at && Date.parse(link.expires_at) <= Date.now());
 
+// toSettings: đổi dòng DB thành dữ liệu cho hộp chia sẻ
 const toSettings = (link: LinkRecord) => ({
   token: link.token, access: link.access, allowDownload: link.allow_download, expiresAt: link.expires_at,
   expired: expired(link), openCount: link.open_count, lastOpenedAt: link.last_opened_at,
 });
 
+// requireOwnedItem: tìm file/thư mục ra workspace (không có → 404)
+// requireWorkspaceOwner
 async function requireOwnedItem(kind: LinkKind, itemId: string, userId: string): Promise<void> {
   let workspaceId: string;
   if (kind === "file") workspaceId = (await getDownloadableFile(itemId)).workspace_id;
@@ -32,12 +39,17 @@ async function requireOwnedItem(kind: LinkKind, itemId: string, userId: string):
   await requireWorkspaceOwner(userId, workspaceId);
 }
 
+// getLinkSettings: kiểm tra chủ, ensureLink (tạo nếu chưa có)
 // Opening the share dialog makes the item's link if it has none yet; it stays the same link afterwards.
 export async function getLinkSettings(kind: LinkKind, itemId: string, userId: string) {
   await requireOwnedItem(kind, itemId, userId);
   return toSettings(await ensureLink(kind, itemId, newToken()));
 }
 
+// updateLinkSettings: kiểm tra chủ, lấy link hiện tại
+// access và allowDownload: chỉ nhận giá trị hợp lệ, không thì giữ cũ
+// expiresInDays: null → không hạn; 1/7/30 → mốc thời gian
+// Lưu, trả cài đặt mới
 export async function updateLinkSettings(kind: LinkKind, itemId: string, userId: string, body: { access?: unknown; allowDownload?: unknown; expiresInDays?: unknown }) {
   await requireOwnedItem(kind, itemId, userId);
   const current = await ensureLink(kind, itemId, newToken());
@@ -50,6 +62,7 @@ export async function updateLinkSettings(kind: LinkKind, itemId: string, userId:
   return toSettings(await ensureLink(kind, itemId, newToken()));
 }
 
+// resetLink: kiểm tra chủ, bảo đảm có link, thay token mới
 export async function resetLink(kind: LinkKind, itemId: string, userId: string) {
   await requireOwnedItem(kind, itemId, userId);
   await ensureLink(kind, itemId, newToken());
@@ -57,6 +70,10 @@ export async function resetLink(kind: LinkKind, itemId: string, userId: string) 
   return toSettings(await ensureLink(kind, itemId, newToken()));
 }
 
+// openLink: không có token → 404; hết hạn → 410
+// anyone → mở, tải theo allowDownload
+// restricted: chưa đăng nhập → 401; không xem được workspace → 403
+// Không phải chủ và mục private → 403; tải theo mức quyền
 // Checks a link for someone opening it. A restricted link needs a signed-in person with access to the workspace.
 // Private items stay owner-only on a restricted link, as they do in the workspace.
 type Opened = FoundLink & { canDownload: boolean; ownerOnlyPrivate: boolean };
@@ -76,10 +93,14 @@ export async function openLink(token: string, sessionToken: string | null): Prom
   return { ...found, canDownload: permission !== "view_only", ownerOnlyPrivate };
 }
 
+// describeFile: id, tên, đường dẫn, loại, mime, cỡ
 const describeFile = (file: FileRecord, relativePath = "") => ({
   id: file.id, name: file.name, path: relativePath, type: getFileType(file.name), mimeType: file.mime_type, size: Number(file.size_bytes),
 });
 
+// folderFiles: lấy cả cây con
+// pathOf: đi ngược lên tới thư mục của link, ghép đường dẫn
+// Lọc private nếu cần, mô tả, sắp xếp theo đường dẫn rồi tên
 async function folderFiles(opened: Opened & { kind: "folder" }) {
   const { folders, files } = await listFolderContents(opened.folder.id);
   const byId = new Map(folders.map((folder) => [folder.id, folder]));
@@ -94,6 +115,8 @@ async function folderFiles(opened: Opened & { kind: "folder" }) {
     .sort((a, b) => (a.path === b.path ? a.name.localeCompare(b.name) : a.path.localeCompare(b.path)));
 }
 
+// describeLink: openLink, cộng lượt mở
+// Phần chung + mô tả file, hoặc tên thư mục + danh sách file
 export async function describeLink(token: string, sessionToken: string | null) {
   const opened = await openLink(token, sessionToken);
   await recordLinkOpen(opened.kind, opened.link.item_id);
@@ -102,6 +125,9 @@ export async function describeLink(token: string, sessionToken: string | null) {
   return { kind: "folder" as const, ...common, name: opened.folder.name, files: await folderFiles(opened) };
 }
 
+// fileForLink: openLink lại
+// Link file → chính file đó
+// Link thư mục: phải có ?file= và id đó nằm trong danh sách được phép
 // The file a link request is about: the linked file, or a file inside the linked folder.
 export async function fileForLink(token: string, sessionToken: string | null, fileId: string | null) {
   const opened = await openLink(token, sessionToken);

@@ -36,11 +36,13 @@ export async function trashServerFolder(folderId: string, token: string): Promis
   if (!response.ok && response.status !== 404) throw new Error(await readError(response, "Unable to move the folder to Trash"));
 }
 
+// Bỏ qua file rác hệ thống và thư mục như .git, node_modules
 const ignoredNames = new Set(["desktop.ini", ".DS_Store", "Thumbs.db"]);
 const ignoredDirectories = new Set(["node_modules", ".git", ".svn", ".hg", "__pycache__"]);
 const shouldIgnore = (name: string, kind: "file" | "directory") =>
   (kind === "directory" ? ignoredDirectories.has(name) : ignoredNames.has(name) || name.startsWith("~$") || name.endsWith(".tmp") || name.endsWith(".crdownload"));
 
+// Giới hạn: 100 MB một file, 8 file hoặc 40 MB một lô
 // One request carries a handful of files from the same folder; the server accepts 100 MB per file.
 const maxUploadBytes = 100 * 1024 * 1024;
 const batchFileLimit = 8;
@@ -48,30 +50,37 @@ const batchByteLimit = 40 * 1024 * 1024;
 
 export type SyncProgress = { phase: "downloading" | "uploading"; done: number };
 
+// safeSegment: thay ký tự cấm trên ổ đĩa bằng _
+// canonical: khoá so sánh viết thường
 // Server names can contain characters a local file system does not allow.
 const forbiddenChars = '<>:"/\\|?*';
 const safeSegment = (name: string) => [...name].map((char) => (char.charCodeAt(0) < 32 || forbiddenChars.includes(char) ? "_" : char)).join("").replace(/[. ]+$/, "") || "_";
 const canonical = (path: string) => path.toLowerCase();
 
+// readError: lấy message của server, hoặc câu mặc định + mã
 async function readError(response: Response, fallback: string): Promise<string> {
   const body = (await response.json().catch(() => ({}))) as { message?: string };
   return body.message ?? `${fallback} (${response.status})`;
 }
 
+// isNotFound: lỗi "không có" của File System Access API
 const isNotFound = (error: unknown) => error instanceof DOMException && (error.name === "NotFoundError" || error.name === "TypeMismatchError");
 
+// directoryAt: đi xuống theo từng đoạn, có thể tạo
 async function directoryAt(root: FileSystemDirectoryHandle, segments: string[], create: boolean): Promise<FileSystemDirectoryHandle> {
   let directory = root;
   for (const segment of segments) directory = await directory.getDirectoryHandle(segment, { create });
   return directory;
 }
 
+// listEntries: liệt kê mục trong một thư mục
 async function listEntries(directory: FileSystemDirectoryHandle): Promise<FileSystemHandle[]> {
   const entries: FileSystemHandle[] = [];
   for await (const entry of (directory as unknown as { values(): AsyncIterable<FileSystemHandle> }).values()) entries.push(entry);
   return entries;
 }
 
+// removeLocal: tìm thư mục cha, xoá mục; không có → false
 async function removeLocal(root: FileSystemDirectoryHandle, path: string, recursive: boolean): Promise<boolean> {
   const segments = path.split("/");
   const name = segments.pop() as string;
@@ -85,6 +94,7 @@ async function removeLocal(root: FileSystemDirectoryHandle, path: string, recurs
   }
 }
 
+// scanLocal: đi đệ quy thư mục máy, ghi khoá file và thư mục
 // Every file and folder inside the linked folder on this computer, keyed like SyncState.
 async function scanLocal(directory: FileSystemDirectoryHandle, prefix: string, found: { files: Set<string>; folders: Set<string> }): Promise<void> {
   for (const entry of await listEntries(directory)) {
@@ -99,8 +109,10 @@ async function scanLocal(directory: FileSystemDirectoryHandle, prefix: string, f
   }
 }
 
+// isInside: khoá này nằm trong thư mục kia không
 const isInside = (key: string, folderKey: string) => key.startsWith(`${folderKey}/`);
 
+// findFolderById: tìm đệ quy một thư mục trong cây server
 function findFolderById(folders: TreeFolder[] | undefined, id: string): TreeFolder | undefined {
   for (const folder of folders ?? []) {
     if (folder.id === id) return folder;
@@ -110,6 +122,7 @@ function findFolderById(folders: TreeFolder[] | undefined, id: string): TreeFold
   return undefined;
 }
 
+// PushContext: workspace, header, tên thư mục server, bảng file/thư mục đã có, bộ đếm
 type PushContext = {
   workspaceId: string;
   headers: Record<string, string>;
@@ -122,6 +135,9 @@ type PushContext = {
   onProgress?: (progress: SyncProgress) => void;
 };
 
+// pushDirectory: liệt kê, bỏ mục rác, thư mục trước
+// Thư mục chưa có trên server → ensure-path, ghi nhận, đệ quy vào trong
+// File đã có, rỗng → bỏ; > 100 MB → ghi vào skipped; còn lại → chờ gửi
 async function pushDirectory(directory: FileSystemDirectoryHandle, prefix: string, context: PushContext): Promise<number> {
   let uploaded = 0;
   const pending: Array<{ file: File; relativePath: string; key: string; serverPath: string }> = [];
@@ -156,6 +172,9 @@ async function pushDirectory(directory: FileSystemDirectoryHandle, prefix: strin
     pending.push({ file, relativePath, key, serverPath });
   }
 
+  // flush: một FormData với nhiều file và relativePaths, POST uploads
+  // Ghi nhận các file đã lên, cộng đếm, báo tiến trình
+  // Gom lô: đầy 8 file hoặc quá 40 MB thì gửi
   // Files are sent in small batches, folder by folder, so a large folder does not mean thousands of requests.
   let batch: typeof pending = [];
   let batchBytes = 0;
@@ -184,6 +203,7 @@ async function pushDirectory(directory: FileSystemDirectoryHandle, prefix: strin
   return uploaded;
 }
 
+// runSync: tham số (handle, tên, folderId, workspace, token, previous, callback)
 /**
  * Keeps one local folder and one workspace folder identical. The workspace folder is
  * found by `folderId` when the link already exists, otherwise it is created from `linkName`.
@@ -202,6 +222,7 @@ export async function runSync(options: {
   const { root, linkName, folderId, workspaceId, token, previous, onLinked, onProgress } = options;
   const headers = { Authorization: `Bearer ${token}` };
 
+  // Đọc thư mục máy trước; không có → LocalFolderGoneError
   // Checked before anything else, so a deleted folder is never mistaken for an empty one.
   try {
     await listEntries(root);
@@ -210,6 +231,7 @@ export async function runSync(options: {
     throw error;
   }
 
+  // loadTree: GET /tree; findByName: thư mục gốc cùng tên (không phân biệt hoa thường)
   const loadTree = async (): Promise<Tree> => {
     const response = await apiFetch(`/api/workspaces/${workspaceId}/tree`, { headers });
     if (!response.ok) throw new Error(await readError(response, "Unable to load workspace tree"));
@@ -217,6 +239,9 @@ export async function runSync(options: {
   };
   const findByName = (tree: Tree, name: string) => tree.folders?.find((folder) => canonical(folder.name) === canonical(name));
 
+  // Đã liên kết → tìm theo id; mất → lỗi
+  // Lần đầu → chọn tên chưa dùng (thêm số), ensure-path, tải lại cây, tìm
+  // Báo onLinked(id)
   let tree = await loadTree();
   let linked: TreeFolder | undefined;
   let created = false;
@@ -241,6 +266,8 @@ export async function runSync(options: {
   if (!linked?.id) throw new Error("Unable to find the linked folder in Stargate.");
   onLinked?.(linked.id);
 
+  // visit: đi cây server của thư mục liên kết
+  // Ghi khoá → đường dẫn và khoá → id cho file và thư mục
   const serverFiles: Record<string, string> = {};
   const serverFolders: Record<string, string> = {};
   const fileIds: Record<string, string> = {};
@@ -261,6 +288,8 @@ export async function runSync(options: {
   };
   visit(linked, "");
 
+  // previous có mà server không còn → xoá ở máy
+  // Thư mục: sâu nhất trước
   // Items that were on the server last time but are gone now (deleted or moved to Trash).
   let removed = 0;
   for (const [key, path] of Object.entries(previous.files)) {
@@ -273,6 +302,10 @@ export async function runSync(options: {
     if (await removeLocal(root, path, true)) removed += 1;
   }
 
+  // Quét máy
+  // Thư mục: previous có, server có, máy không → DELETE trên server (chỉ cái trên cùng)
+  // Bỏ con của thư mục đã xoá khỏi danh sách server
+  // File: previous có, máy không → DELETE trên server
   // Items that were here last time but were deleted on this computer go to Trash in Stargate,
   // instead of being downloaded again. Trash keeps them for 30 days.
   const local = { files: new Set<string>(), folders: new Set<string>() };
@@ -307,6 +340,10 @@ export async function runSync(options: {
     }
   }
 
+  // Tạo đủ thư mục server ở máy
+  // File lần trước đã có → bỏ qua
+  // Máy đã có và không rỗng → bỏ qua
+  // Còn lại → tải về, ghi bằng createWritable, báo tiến trình
   // Server -> local.
   let downloaded = 0;
   for (const folderPath of Object.values(serverFolders)) await directoryAt(root, folderPath.split("/"), true);
@@ -332,6 +369,8 @@ export async function runSync(options: {
     onProgress?.({ phase: "downloading", done: downloaded });
   }
 
+  // Đẩy từ máy lên (pushDirectory)
+  // Trả state mới và các con số
   // Local -> server.
   const context: PushContext = { workspaceId, headers, serverPrefix: linked.name, files: { ...serverFiles }, folders: { ...serverFolders }, skipped: [], uploadedFiles: 0, onProgress };
   const uploaded = await pushDirectory(root, "", context);

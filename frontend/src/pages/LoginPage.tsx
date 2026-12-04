@@ -16,11 +16,16 @@ function LoginPage() {
     if (user) navigate("/workspace", { replace: true });
   }, [navigate, user]);
 
+  // continueWithGoogle: demo → đăng nhập giả; còn lại chuyển cả trang sang /api/auth/google
   const continueWithGoogle = () => {
     if (isDemo) { void completeLogin(demoToken, demoUser); return; }
     window.location.assign(apiUrl("/api/auth/google"));
   };
 
+  // continueWithEmail: chặn trình duyệt tải lại trang, xoá lỗi cũ
+  // POST /api/auth/email/start với JSON { email } (email lấy từ state của ô nhập)
+  // Không thành công → ném lỗi với message của server
+  // Thành công → sang /verify, mang email theo trong state; lỗi → hiện lên màn hình
   const continueWithEmail = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setError(null);
@@ -41,6 +46,8 @@ function LoginPage() {
           <span className="text-gray-400">Đăng nhập vào tài khoản Stargate của bạn</span>
         </h1>
 
+        {/* Form: bấm nút hoặc Enter → continueWithEmail */}
+        {/* Ô nhập hiện state email, gõ phím → setEmail cập nhật state */}
         <form onSubmit={continueWithEmail} className="mt-9 flex flex-col">
           <label htmlFor="login-email" className="text-xs text-gray-600">Email</label>
           <input

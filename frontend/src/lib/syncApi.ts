@@ -35,6 +35,8 @@ export async function fetchSyncLinks(token: string): Promise<SyncLink[]> {
   return (await response.json()) as SyncLink[];
 }
 
+// registerSyncLink: PUT /api/sync/links kèm token và thông tin máy/thư mục
+// Lỗi → ném; được → dòng liên kết
 export async function registerSyncLink(token: string, input: SyncLinkInput): Promise<SyncLink> {
   const response = await apiFetch("/api/sync/links", {
     method: "PUT",

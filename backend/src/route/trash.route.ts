@@ -1,3 +1,6 @@
+// Năm đường thùng rác, không có middleware nào trước chúng
+// Theo workspace: xem, khôi phục hết, dọn hết
+// Theo id dòng thùng rác: khôi phục, xoá vĩnh viễn
 import { Router } from "express";
 import { getTrash, purgeAllTrash, purgeTrash, restoreAllTrash, restoreTrash } from "../controller/trash.controller";
 const trashRouter = Router();

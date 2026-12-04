@@ -9,12 +9,16 @@ export type DocumentChunkRecord = {
   content: string;
 };
 
+// SQL: xoá mọi đoạn của file; chèn một đoạn; đếm đoạn của file
 const deleteChunksByFileStatement = db.prepare("DELETE FROM document_chunks WHERE file_id = ?");
 const insertChunkStatement = db.prepare(`
   INSERT INTO document_chunks (id, file_id, chunk_index, content, search_text)
   VALUES (@id, @fileId, @chunkIndex, @content, @searchText)
 `);
 const countChunksByFileStatement = db.prepare("SELECT COUNT(*) AS count FROM document_chunks WHERE file_id = ?");
+// SQL tìm: đoạn nối với file của nó
+// Đúng workspace, file chưa xoá, search_vector khớp câu tìm
+// Xếp theo ts_rank giảm dần, rồi tên, thứ tự đoạn; giới hạn @limit
 const searchChunksStatement = db.prepare(`
   SELECT
     files.id AS file_id,
@@ -47,6 +51,7 @@ const chunksByFileStatement = db.prepare(`
   LIMIT @limit
 `);
 
+// replaceDocumentChunks: transaction xoá đoạn cũ, chèn từng đoạn mới
 export async function replaceDocumentChunks(
   fileId: string,
   chunks: Array<{ id: string; fileId: string; chunkIndex: number; content: string; searchText: string }>,
@@ -57,11 +62,13 @@ export async function replaceDocumentChunks(
   });
 }
 
+// hasDocumentChunks: file đã có ít nhất một đoạn chưa
 export async function hasDocumentChunks(fileId: string): Promise<boolean> {
   const row = await countChunksByFileStatement.get<{ count: number }>(fileId);
   return (row?.count ?? 0) > 0;
 }
 
+// searchDocumentChunks: chạy câu tìm với workspace, câu tìm, giới hạn
 export const searchDocumentChunks = (workspaceId: string, query: string, limit = 12) =>
   searchChunksStatement.all<DocumentChunkRecord>({ workspaceId, query, limit });
 

@@ -1,3 +1,4 @@
+// Lấy repository, chỉ mục, toFtsQuery, kiểm tra quyền; kết quả là { fileId, snippet }
 import { findFilesByWorkspace } from "../respository/file.repository";
 import { searchDocumentChunks } from "../respository/document.repository";
 import { ensureFileContentIndexed, normalizeDocumentQuery } from "./document-index.service";
@@ -6,6 +7,9 @@ import { requireWorkspaceView } from "./permission.service";
 
 export type ContentMatch = { fileId: string; snippet: string };
 
+// makeSnippet: gộp khoảng trắng
+// Tìm vị trí sớm nhất của một từ (≥ 2 ký tự) đã gõ
+// Không thấy → 180 ký tự đầu; thấy → 60 trước, 140 sau, thêm …
 // A short piece of text around the first place the search words appear.
 function makeSnippet(content: string, rawQuery: string): string {
   const text = content.replace(/\s+/g, " ").trim();
@@ -17,6 +21,9 @@ function makeSnippet(content: string, rawQuery: string): string {
   return `${start > 0 ? "…" : ""}${text.slice(start, end)}${end < text.length ? "…" : ""}`;
 }
 
+// searchWorkspaceContent: requireWorkspaceView; chỉ chủ mới tính file private
+// Chuẩn hoá câu tìm thành tsquery; rỗng → []
+// Lấy file được phép, bảo đảm mỗi file đã có chỉ mục
 // Files in the workspace whose text contains the search words, one entry per file.
 export async function searchWorkspaceContent(userId: string, workspaceId: string, rawQuery: string): Promise<ContentMatch[]> {
   const access = await requireWorkspaceView(userId, workspaceId);
@@ -27,6 +34,9 @@ export async function searchWorkspaceContent(userId: string, workspaceId: string
   const files = (await findFilesByWorkspace(workspaceId)).filter((file) => includePrivate || file.visibility === "public");
   await Promise.all(files.map((file) => ensureFileContentIndexed(file)));
 
+  // Lấy 40 đoạn khớp nhất
+  // Bỏ đoạn private nếu không phải chủ, bỏ file đã có
+  // Mỗi file một kết quả kèm đoạn trích
   const seen = new Set<string>();
   const matches: ContentMatch[] = [];
   for (const chunk of await searchDocumentChunks(workspaceId, ftsQuery, 40)) {

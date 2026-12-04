@@ -104,6 +104,9 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
     }
   }, [linksKey, removeLocal]);
 
+  // syncLink: tìm liên kết, đủ token/workspace/mã người dùng
+  // Đang chạy → ghi rerun rồi thôi
+  // Đánh dấu đang chạy, hiện "syncing"
   const syncLink = useCallback(async (id: string) => {
     const link = stored.current.find((item) => item.id === id);
     const { token: currentToken, workspaceId: currentWorkspaceId, userCode: currentUserCode } = latest.current;
@@ -113,9 +116,13 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
     running.current.add(id);
     const wasError = linksRef.current.find((item) => item.id === id)?.status === "error";
     if (!wasError) setStatus(id, "syncing");
+    // Đọc previous từ IndexedDB; lần đầu nếu chưa có folderId
     try {
       const previous = (await kvGet<SyncState>(stateKey(id))) ?? emptySyncState;
       const firstTime = !link.folderId;
+      // runSync với handle, tên, folderId, workspace, token, previous
+      // onLinked: lần đầu nhớ folderId ngay, lưu, tải lại cây
+      // onProgress: hiện "Uploading/Downloading n files…", thỉnh thoảng tải lại cây
       const result = await runSync({
         root: link.handle,
         linkName: link.name,
@@ -141,6 +148,9 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
           setLinks((current) => current.map((item) => (item.id === id ? { ...item, progress: text } : item)));
         },
       });
+      // Đã bấm dừng → bỏ kết quả
+      // Lưu state mới làm previous; folderId đổi thì lưu
+      // Cập nhật dòng: idle, bỏ tiến trình, bỏ lỗi; báo file > 100 MB bị bỏ
       // Stop was pressed while this run was going: drop the result instead of marking the folder synced again.
       if (!stored.current.some((item) => item.id === id)) return;
       await kvSet(stateKey(id), result.state);
@@ -152,6 +162,8 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
       setLinks((current) => current.map((item) => (item.id === id ? { ...item, folderId: result.folderId, status: "idle", progress: undefined, error: undefined } : item)));
       if (result.skipped) latest.current.notify(`${result.skipped} file${result.skipped === 1 ? " is" : "s are"} over 100 MB and ${result.skipped === 1 ? "was" : "were"} left out.`, true);
 
+      // Có gì đổi không; ghép câu báo số tải về/đẩy lên/xoá/vào thùng rác
+      // Server đổi → tải lại cây
       const changed = Boolean(result.downloaded || result.uploaded || result.removed || result.trashed || result.created);
       const parts = [
         result.downloaded ? `${result.downloaded} downloaded` : "",
@@ -162,6 +174,9 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
       if (parts.length) latest.current.notify(`${link.name}: ${parts.join(", ")}.`);
       if (result.uploaded || result.trashed || result.created) latest.current.onServerChanged();
 
+      // Có thay đổi, quá 60 giây hoặc chưa đăng ký → registerSyncLink
+      // Lần đầu → đánh dấu registered, lưu
+      // refreshRemote; lỗi thì bỏ qua
       // Tell the server which computer this folder is synced on. Skipped between heartbeats when nothing changed.
       const due = Date.now() - (lastHeartbeat.current.get(id) ?? 0) > heartbeatMs;
       if (changed || due || !link.registered) {
@@ -187,6 +202,8 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
           // The folder still syncs; the computer list updates on the next successful call.
         }
       }
+    // Thư mục máy bị xoá → đưa thư mục server vào thùng rác, ngừng liên kết, báo
+    // Lỗi khác → trạng thái error; chỉ báo lần đầu
     } catch (error) {
       // The synced folder was deleted on this computer: delete it in Stargate too (it goes to Trash) and stop syncing it.
       if (error instanceof LocalFolderGoneError) {
@@ -204,6 +221,7 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
       latest.current.onServerChanged();
       setLinks((current) => current.map((item) => (item.id === id ? { ...item, status: "error", progress: undefined, error: message } : item)));
       if (!wasError) latest.current.notify(message, true);
+    // Bỏ đánh dấu đang chạy; có rerun → chạy lại ngay
     } finally {
       running.current.delete(id);
       if (rerun.current.delete(id)) window.setTimeout(() => void runAgain.current(id), 0);
@@ -212,6 +230,7 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
 
   useEffect(() => { runAgain.current = syncLink; }, [syncLink]);
 
+  // syncNow: chạy lần lượt mọi liên kết còn quyền
   const syncNow = useCallback(async () => {
     for (const link of stored.current) {
       if ((await link.handle.queryPermission?.({ mode: "readwrite" })) === "granted") await syncLink(link.id);
@@ -219,6 +238,9 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
   }, [syncLink]);
 
   // Restore the folders linked in earlier visits.
+  // Mở trang: đọc liên kết đã lưu trong IndexedDB
+  // Hỏi quyền từng handle: còn → idle, không → needs-permission
+  // Hiện danh sách, đồng bộ những cái còn quyền
   useEffect(() => {
     if (!supported || !userCode) return undefined;
     let cancelled = false;
@@ -245,6 +267,7 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
     if (token) void refreshRemote();
   }, [token, refreshRemote]);
 
+  // Có liên kết chạy được → mỗi 15 giây syncNow khi tab đang hiện
   // Poll while a folder is linked and the tab is visible.
   const active = links.some((link) => link.status !== "needs-permission");
   useEffect(() => {
@@ -253,6 +276,7 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
     return () => window.clearInterval(timer);
   }, [active, syncNow]);
 
+  // Có token → mỗi 15 giây, và khi tab hiện lại/được focus: tải danh sách máy và cây
   // Another computer on the same account can start or stop syncing, or change files, at any time.
   // Check the computer list and the tree regularly, and whenever this tab comes back into view.
   useEffect(() => {
@@ -272,6 +296,7 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
     };
   }, [token, refreshRemote]);
 
+  // addLink: tạo id, thêm vào stored, lưu IndexedDB, hiện dòng, đồng bộ
   const addLink = useCallback(async (handle: FileSystemDirectoryHandle) => {
     const link: StoredLink = { id: crypto.randomUUID(), name: handle.name, handle };
     stored.current = [...stored.current, link];
@@ -280,6 +305,10 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
     void syncLink(link.id);
   }, [persist, syncLink]);
 
+  // connect: mở hộp chọn thư mục (readwrite)
+  // Trùng tên/cùng thư mục: đang lỗi thì thay, không thì báo trùng
+  // Máy chưa có tên → giữ handle, hỏi tên
+  // Có tên → addLink; huỷ hộp chọn thì im lặng
   const connect = useCallback(async () => {
     if (!window.showDirectoryPicker || isDemo) return;
     try {

@@ -25,8 +25,10 @@ export type SyncLinkInput = {
   folderCount: number;
 };
 
+// SQL: liên kết của người dùng; thư mục có thuộc workspace của người đó không
 const listStatement = db.prepare("SELECT * FROM sync_links WHERE user_id = ? ORDER BY created_at, id");
 const ownsFolderStatement = db.prepare("SELECT 1 AS ok FROM folders f JOIN workspaces w ON w.id = f.workspace_id WHERE f.id = ? AND w.owner_id = ?");
+// SQL upsert: chèn, trùng (người, máy, thư mục) thì cập nhật số liệu và last_synced_at
 const upsertStatement = db.prepare(`
   INSERT INTO sync_links (id, user_id, device_id, device_name, browser, folder_id, local_folder_name, file_count, folder_count, last_synced_at)
   VALUES (@id, @userId, @deviceId, @deviceName, @browser, @folderId, @localFolderName, @fileCount, @folderCount, now())
@@ -38,13 +40,16 @@ const upsertStatement = db.prepare(`
     folder_count = excluded.folder_count,
     last_synced_at = excluded.last_synced_at
 `);
+// SQL: đọc một liên kết; xoá; đổi tên máy
 const findStatement = db.prepare("SELECT * FROM sync_links WHERE user_id = ? AND device_id = ? AND folder_id = ?");
 const deleteStatement = db.prepare("DELETE FROM sync_links WHERE id = ? AND user_id = ?");
 const renameDeviceStatement = db.prepare("UPDATE sync_links SET device_name = ? WHERE user_id = ? AND device_id = ?");
 
+// listSyncLinks; ownsFolder
 export const listSyncLinks = (userId: string) => listStatement.all<SyncLinkRecord>(userId);
 export async function ownsFolder(userId: string, folderId: string): Promise<boolean> { return Boolean(await ownsFolderStatement.get(folderId, userId)); }
 
+// upsertSyncLink: chạy upsert với id mới, đọc lại dòng
 export async function upsertSyncLink(input: SyncLinkInput): Promise<SyncLinkRecord> {
   await upsertStatement.run({ id: randomUUID(), ...input });
   return (await findStatement.get<SyncLinkRecord>(input.userId, input.deviceId, input.folderId))!;

@@ -40,6 +40,7 @@ function FilesView({ shared = false }: { shared?: boolean }) {
     window.addEventListener("mouseup", onUp);
   };
 
+  // download(ids): gọi fileTree.downloadFiles; lỗi → notify hiện thông báo đỏ
   const download = (fileIds: string[]) => fileTree.downloadFiles(fileIds)
     .catch((error: unknown) => notify(error instanceof Error ? error.message : "Unable to download file.", true));
 
@@ -54,6 +55,7 @@ function FilesView({ shared = false }: { shared?: boolean }) {
     );
   }
 
+  // Workspace của mình, tải xong mà không có thư mục và file → hiện EmptyVault (có nút tải file lên vào gốc)
   if (!shared && !fileTree.loading && fileTree.data.folders.length === 0 && fileTree.data.rootFiles.length === 0) {
     return (
       <EmptyVault
@@ -108,6 +110,7 @@ function FilesView({ shared = false }: { shared?: boolean }) {
         </div>
       ))}
       <div className="flex min-h-0 flex-1">
+        {/* Còn lại → hiện FileTree với data = cây lấy từ hook */}
         <FileTree
           data={fileTree.data}
           syncInfo={!shared && localSync.supported ? { thisDeviceId: localSync.device.id, syncedFolderIds: localSync.syncedFolderIds, folderDevices: localSync.folderDevices, onOpenDetails: openSyncDetails } : undefined}
@@ -135,19 +138,25 @@ function FilesView({ shared = false }: { shared?: boolean }) {
           allSelected={allSelectableIds.length > 0 && multiSelect.checkedCount === allSelectableIds.length}
           someSelected={multiSelect.checkedCount > 0 && multiSelect.checkedCount < allSelectableIds.length}
           onToggleFolder={fileTree.toggleFolder}
+          // onSelectFile → fileTree.selectFile
           onSelectFile={fileTree.selectFile}
           onToggleChecked={multiSelect.toggleChecked}
           onTogglePinned={fileTree.togglePinnedFile}
           onTogglePinnedFolder={fileTree.togglePinnedFolder}
+          // onCreateFolder → fileTree.createFolder("New folder", thư mục cha hoặc null)
           onCreateFolder={(parentFolderId) => fileTree.createFolder("New folder", parentFolderId ?? null)}
+          // Đổi tên thư mục / file → fileTree.renameFolder / renameFile
           onRenameFolder={fileTree.renameFolder}
           onRenameFile={fileTree.renameFile}
+          // Đổi public/private của thư mục / file → hook
           onSetFolderVisibility={fileTree.setFolderVisibility}
           onSetFileVisibility={fileTree.setFileVisibility}
+          // onUploadFiles → fileTree.uploadFiles
           onUploadFiles={fileTree.uploadFiles}
           onRefresh={fileTree.refreshTree}
           onDownloadFiles={fileTree.downloadFiles}
           onDeleteItems={async (ids) => {
+            // Xoá: bỏ tick hết, chờ fileTree.deleteItems(ids), rồi tải lại thùng rác
             multiSelect.clearChecked();
             await fileTree.deleteItems(ids);
             void trash.load();
@@ -155,12 +164,15 @@ function FilesView({ shared = false }: { shared?: boolean }) {
           onSend={openSend}
           onNotify={notify}
           readOnly={readOnly}
+          // Kéo thả file → fileTree.moveFile
           onMoveFile={fileTree.moveFile}
           onToggleAllChecked={() => {
             if (multiSelect.checkedCount > 0) multiSelect.clearChecked();
             else multiSelect.selectAll(allSelectableIds);
           }}
         />
+        {/* Có file đang chọn → hiện thanh kéo đổi độ rộng và PreviewPanel */}
+        {/* Truyền file, onClose, onDownload và canDownload (của mình, hoặc quyền view_download) */}
         {fileTree.selectedFile ? (
           <>
             <button type="button" onMouseDown={startResize} className="group relative z-10 flex w-px shrink-0 cursor-col-resize items-center justify-center bg-transparent hover:bg-blue-100" aria-label="Resize file tree" title="Resize file tree">

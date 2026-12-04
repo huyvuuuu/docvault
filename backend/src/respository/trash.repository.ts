@@ -1,3 +1,4 @@
+// Một dòng thùng rác trả cho frontend: thêm tên, loại, đường dẫn
 import { randomUUID } from "node:crypto";
 import { db } from "../db/database";
 
@@ -12,6 +13,10 @@ export type TrashItemRecord = {
   relative_path: string;
 };
 
+// folder_paths: đệ quy từ thư mục gốc xuống, nối tên thành đường dẫn
+// Phần file: trash_items nối files, đường dẫn = thư mục cha + tên
+// Phần thư mục: trash_items nối folders
+// Chỉ mục còn đang bị xoá; UNION ALL, mới xoá nhất trước
 const findTrashItemsStatement = db.prepare(`
   WITH RECURSIVE folder_paths(id, parent_folder_id, path) AS (
     SELECT id, parent_folder_id, name
@@ -52,14 +57,19 @@ const findTrashItemsStatement = db.prepare(`
   WHERE t.workspace_id = ? AND folders.deleted_at IS NOT NULL
   ORDER BY 5 DESC
 `);
+// SQL đọc một dòng thùng rác
 const findTrashItemStatement = db.prepare("SELECT * FROM trash_items WHERE id = ?");
+// SQL chèn dòng thùng rác, hạn now() + 30 ngày, trùng thì bỏ qua
 const insertTrashItemStatement = db.prepare(`
   INSERT INTO trash_items (id, workspace_id, item_type, item_id, deleted_by, auto_delete_at)
   VALUES (@id, @workspaceId, @itemType, @itemId, @deletedBy, now() + interval '30 days')
   ON CONFLICT DO NOTHING
 `);
+// SQL xoá dòng thùng rác
 const deleteTrashItemStatement = db.prepare("DELETE FROM trash_items WHERE id = ?");
+// SQL khôi phục một file: deleted_at = NULL
 const restoreFileStatement = db.prepare("UPDATE files SET deleted_at = NULL, updated_at = now() WHERE id = ?");
+// SQL khôi phục thư mục: đệ quy xuống con cháu, deleted_at = NULL
 const restoreFolderStatement = db.prepare(`
   WITH RECURSIVE descendants(id) AS (
     SELECT id FROM folders WHERE id = ?
@@ -68,6 +78,7 @@ const restoreFolderStatement = db.prepare(`
   )
   UPDATE folders SET deleted_at = NULL, updated_at = now() WHERE id IN (SELECT id FROM descendants)
 `);
+// Cùng cây con, khôi phục mọi file bên trong
 const restoreFolderFilesStatement = db.prepare(`
   WITH RECURSIVE descendants(id) AS (
     SELECT id FROM folders WHERE id = ?
@@ -76,6 +87,7 @@ const restoreFolderFilesStatement = db.prepare(`
   )
   UPDATE files SET deleted_at = NULL, updated_at = now() WHERE folder_id IN (SELECT id FROM descendants)
 `);
+// SQL lấy storage_path của một file, hoặc của mọi file trong cây con
 const fileStorageStatement = db.prepare("SELECT storage_path FROM files WHERE id = ?");
 const folderStorageStatement = db.prepare(`
   WITH RECURSIVE descendants(id) AS (
@@ -85,6 +97,7 @@ const folderStorageStatement = db.prepare(`
   )
   SELECT storage_path FROM files WHERE folder_id IN (SELECT id FROM descendants)
 `);
+// SQL xoá thật: một file; mọi file trong cây con; một thư mục (con cháu theo cascade)
 const deleteFileStatement = db.prepare("DELETE FROM files WHERE id = ?");
 const deleteFolderFilesStatement = db.prepare(`
   WITH RECURSIVE descendants(id) AS (
@@ -96,14 +109,19 @@ const deleteFolderFilesStatement = db.prepare(`
 `);
 const deleteFolderStatement = db.prepare("DELETE FROM folders WHERE id = ?");
 
+// createTrashItem: chèn với id mới
 export async function createTrashItem(workspaceId: string, itemType: "file" | "folder", itemId: string, deletedBy: string): Promise<void> {
   await insertTrashItemStatement.run({ id: randomUUID(), workspaceId, itemType, itemId, deletedBy });
 }
 
+// findTrashItems: truyền workspaceId vào cả 4 chỗ ? của câu SQL
 export function findTrashItems(workspaceId: string): Promise<TrashItemRecord[]> {
   return findTrashItemsStatement.all<TrashItemRecord>(workspaceId, workspaceId, workspaceId, workspaceId);
 }
 
+// restoreTrashItem: đọc dòng; không có → undefined
+// Transaction: file → khôi phục file; thư mục → khôi phục cây con và file
+// Xoá dòng thùng rác
 export async function restoreTrashItem(trashId: string): Promise<TrashItemRecord | undefined> {
   const item = await findTrashItemStatement.get<Omit<TrashItemRecord, "name" | "file_type">>(trashId);
   if (!item) return undefined;
@@ -115,6 +133,10 @@ export async function restoreTrashItem(trashId: string): Promise<TrashItemRecord
   return { ...item, name: "", file_type: null, relative_path: "" };
 }
 
+// permanentlyDeleteTrashItem: đọc dòng
+// Gom storage_path trước khi xoá
+// Transaction: xoá file (hoặc file trong cây + thư mục), xoá dòng thùng rác
+// Trả các path để service xoá trong kho
 export async function permanentlyDeleteTrashItem(trashId: string): Promise<string[] | undefined> {
   const item = await findTrashItemStatement.get<Omit<TrashItemRecord, "name" | "file_type">>(trashId);
   if (!item) return undefined;

@@ -11,6 +11,7 @@ type Match = { file: DocFile; path: string; nameMatch: boolean; snippet?: string
 
 const years = Array.from({ length: 7 }, (_, index) => new Date().getFullYear() - index);
 
+// highlight: tìm chữ đã gõ trong đoạn văn, bọc phần khớp bằng <mark>
 function highlight(text: string, query: string): ReactNode {
   const clean = query.trim();
   const index = clean ? text.toLowerCase().indexOf(clean.toLowerCase()) : -1;
@@ -18,6 +19,8 @@ function highlight(text: string, query: string): ReactNode {
   return <>{text.slice(0, index)}<mark className="rounded bg-yellow-200 text-gray-950">{text.slice(index, index + clean.length)}</mark>{text.slice(index + clean.length)}</>;
 }
 
+// buildPaths: đi cây, ghi đường dẫn thư mục cho từng file ("A / B")
+// File ở gốc → "My files"
 // Folder path of every file, such as "Projects / Design".
 function buildPaths(folders: Folder[], rootFiles: DocFile[]): Map<string, string> {
   const paths = new Map<string, string>();
@@ -33,6 +36,7 @@ function buildPaths(folders: Folder[], rootFiles: DocFile[]): Map<string, string
   return paths;
 }
 
+// flattenFiles: gom mọi file trong cây thành một danh sách phẳng
 const emptyTree: FileTreeData = { folders: [], rootFiles: [] };
 
 function flattenFiles(tree: FileTreeData): DocFile[] {
@@ -40,6 +44,9 @@ function flattenFiles(tree: FileTreeData): DocFile[] {
   return [...tree.rootFiles, ...walk(tree.folders)];
 }
 
+// Chọn workspace (của mình hoặc được chia sẻ), cây tương ứng, danh sách file phẳng
+// State: chữ, nhóm loại, bộ lọc, kết quả nội dung, đang tìm
+// requestId: đánh số lần gọi server
 function SearchView() {
   const { fileTree, token, user, workspaceAccess, notify } = useWorkspace();
   // Search in your own workspace, or in one that was shared with you.
@@ -58,6 +65,10 @@ function SearchView() {
   const [searching, setSearching] = useState(false);
   const requestId = useRef(0);
 
+  // Chữ đổi → tăng requestId, hẹn 350 ms
+  // Dưới 2 ký tự → xoá kết quả
+  // GET /:workspaceId/search?q=…, đổi kết quả thành { id file: đoạn trích }
+  // Chỉ nhận nếu vẫn là lần gọi mới nhất; gõ tiếp thì huỷ hẹn
   // Text inside PDF, Word and Excel files is searched on the server, a moment after typing stops.
   useEffect(() => {
     const text = query.trim();
@@ -79,6 +90,7 @@ function SearchView() {
     return () => window.clearTimeout(timer);
   }, [query, token, workspaceId, notify]);
 
+  // Workspace người khác → tải cây của nó (GET /tree); rời đi thì bỏ kết quả về muộn
   // The tree of a shared workspace is loaded here; your own is already loaded for the whole app.
   useEffect(() => {
     if (ownWorkspace || !token) return undefined;
@@ -96,10 +108,13 @@ function SearchView() {
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [ownWorkspace, workspaceId, token, notify]);
 
+  // Đường dẫn của mọi file; có đang tìm/lọc không
   const paths = useMemo(() => buildPaths(tree.folders, tree.rootFiles), [tree]);
   const text = query.trim().toLowerCase();
   const searchActive = text.length > 0 || hasActiveFilters(filters) || group !== null;
 
+  // base: file qua bộ lọc
+  // Giữ nếu khớp tên hoặc có đoạn trích; không gõ gì thì giữ tất cả
   // Everything that matches the words and the filters except the type group, so each chip can show its own count.
   const base: Match[] = useMemo(() => {
     return allFiles
@@ -112,11 +127,13 @@ function SearchView() {
       });
   }, [allFiles, filters, text, content, paths]);
 
+  // Lọc theo nhóm loại đang chọn; khớp tên lên trước, rồi theo tên
   const activeTypes = group ? typeGroups.find((item) => item.label === group)?.types ?? [] : null;
   const results = base
     .filter((match) => !activeTypes || activeTypes.includes(match.file.type))
     .sort((left, right) => Number(right.nameMatch) - Number(left.nameMatch) || left.file.name.localeCompare(right.file.name));
 
+  // open: của mình → focusFile, về /workspace; của người khác → trang shared kèm id file
   const open = (file: DocFile) => {
     if (ownWorkspace) { fileTree.focusFile(file.id); navigate("/workspace"); return; }
     navigate(`/workspace/shared/${workspaceId}`, { state: { focusFileId: file.id } });
@@ -183,6 +200,8 @@ function SearchView() {
               </h1>
             </div>
             <div className="flex flex-col gap-2.5 pb-6">
+              {/* Mỗi kết quả một nút: biểu tượng, tên tô chữ khớp, nhãn Name match / In document */}
+              {/* Đường dẫn thư mục, đoạn trích, ngày và cỡ */}
               {results.map(({ file, path, nameMatch, snippet }) => (
                 <button key={file.id} type="button" onClick={() => open(file)} className="flex flex-wrap gap-4 rounded-2xl border border-gray-200 bg-white px-4.5 py-4 text-left hover:border-gray-400">
                   <FileTypeIcon type={file.type} size={36} />

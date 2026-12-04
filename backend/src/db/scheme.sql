@@ -1,3 +1,7 @@
+-- Bảng users (IF NOT EXISTS: đã có thì bỏ qua)
+-- id khoá chính; user_code (DVT-xxxx) và email không được trùng
+-- password_hash bắt buộc nhưng app không dùng mật khẩu
+-- google_sub: mã bên Google; created_at database tự điền
 -- PostgreSQL schema. Every statement is safe to run again, so it runs on each start.
 -- `seq` columns give rows a stable order when two were created in the same instant.
 
@@ -12,8 +16,13 @@ CREATE TABLE IF NOT EXISTS users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- google_sub không được trùng giữa hai người
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub);
 
+-- Bảng auth_email_codes: mã OTP gửi qua email
+-- email là khoá chính → mỗi email một dòng (một mã)
+-- code_hash: bản băm, không lưu mã thật; expires_at: hạn
+-- attempts: số lần nhập sai; used_at: trống = chưa dùng
 CREATE TABLE IF NOT EXISTS auth_email_codes (
   email TEXT PRIMARY KEY,
   code_hash TEXT NOT NULL,
@@ -23,6 +32,8 @@ CREATE TABLE IF NOT EXISTS auth_email_codes (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Bảng workspaces
+-- owner_id: chủ; xoá user thì xoá luôn workspace (CASCADE)
 CREATE TABLE IF NOT EXISTS workspaces (
   id TEXT PRIMARY KEY,
   owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -31,6 +42,10 @@ CREATE TABLE IF NOT EXISTS workspaces (
   updated_at TIMESTAMPTZ
 );
 
+-- Bảng workspace_members: ai thuộc workspace nào
+-- role chỉ là owner/admin/member; permission chỉ là view_only/view_download (CHECK)
+-- status active hoặc revoked
+-- UNIQUE (workspace_id, user_id): mỗi người chỉ một dòng trong mỗi workspace
 CREATE TABLE IF NOT EXISTS workspace_members (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -45,6 +60,8 @@ CREATE TABLE IF NOT EXISTS workspace_members (
   UNIQUE (workspace_id, user_id)
 );
 
+-- Bảng workspace_requests: ai xin vào workspace nào
+-- Trạng thái pending/accepted/rejected/cancelled, quyền được duyệt, ai duyệt, lúc nào
 CREATE TABLE IF NOT EXISTS workspace_requests (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -58,6 +75,11 @@ CREATE TABLE IF NOT EXISTS workspace_requests (
   reviewed_at TIMESTAMPTZ
 );
 
+-- Bảng folders
+-- seq tự tăng: sắp xếp khi trùng created_at
+-- workspace_id: thuộc workspace nào; parent_folder_id: thư mục cha, trống = ở gốc
+-- visibility mặc định 'private', chỉ được public/private
+-- created_by phải là user có thật (REFERENCES); deleted_at: trống = chưa xoá
 CREATE TABLE IF NOT EXISTS folders (
   id TEXT PRIMARY KEY,
   seq BIGINT GENERATED ALWAYS AS IDENTITY,
@@ -72,6 +94,11 @@ CREATE TABLE IF NOT EXISTS folders (
   deleted_at TIMESTAMPTZ
 );
 
+-- Bảng files
+-- folder_id: thư mục chứa, trống = ở gốc; xoá thư mục thì để trống (SET NULL)
+-- name, file_type, mime_type, size_bytes, sort_order: thông tin mô tả
+-- storage_path: khoá để tìm bytes trong kho, bản thân bytes không nằm ở đây
+-- visibility, created_by, created_at, deleted_at giống bảng folders
 CREATE TABLE IF NOT EXISTS files (
   id TEXT PRIMARY KEY,
   seq BIGINT GENERATED ALWAYS AS IDENTITY,
@@ -102,6 +129,8 @@ CREATE TABLE IF NOT EXISTS file_notes (
   deleted_at TIMESTAMPTZ
 );
 
+-- Bảng file_transfers: file nào, ai gửi, ai nhận
+-- Trạng thái sent → moved_to_explorer hoặc deleted; xoá file gốc thì dòng mất theo
 CREATE TABLE IF NOT EXISTS file_transfers (
   id TEXT PRIMARY KEY,
   file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
@@ -117,6 +146,7 @@ CREATE TABLE IF NOT EXISTS file_transfers (
   relative_path TEXT
 );
 
+-- Bảng folder_transfers: như trên, cho thư mục
 CREATE TABLE IF NOT EXISTS folder_transfers (
   id TEXT PRIMARY KEY,
   folder_id TEXT NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
@@ -138,6 +168,9 @@ CREATE TABLE IF NOT EXISTS pinned_items (
   UNIQUE (user_id, workspace_id, item_type, item_id)
 );
 
+-- Bảng trash_items: mục bị xoá trực tiếp (file/thư mục), ai xoá, lúc nào
+-- auto_delete_at: hạn xoá hẳn (không code nào dùng)
+-- UNIQUE(item_type, item_id): mỗi mục một dòng
 CREATE TABLE IF NOT EXISTS trash_items (
   id TEXT PRIMARY KEY,
   workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
@@ -150,6 +183,9 @@ CREATE TABLE IF NOT EXISTS trash_items (
 );
 
 -- The words of a file, in pieces. `search_vector` is what full-text search looks at.
+-- Bảng document_chunks: từng đoạn chữ của file
+-- content: bản gốc để hiện; search_text: bản bỏ dấu để tìm
+-- search_vector: Postgres tự tính từ search_text
 CREATE TABLE IF NOT EXISTS document_chunks (
   id TEXT PRIMARY KEY,
   file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
@@ -199,6 +235,9 @@ CREATE TABLE IF NOT EXISTS ai_agent_approvals (
 );
 
 -- One row per (user, browser/computer, workspace folder) that keeps a local folder in sync.
+-- Bảng sync_links: người nào, máy nào, đồng bộ thư mục nào
+-- Tên máy, trình duyệt, tên thư mục trên máy, số file, lần cuối
+-- UNIQUE(user_id, device_id, folder_id)
 CREATE TABLE IF NOT EXISTS sync_links (
   id TEXT PRIMARY KEY,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -230,6 +269,7 @@ CREATE INDEX IF NOT EXISTS idx_folder_transfers_sender_id ON folder_transfers(se
 CREATE INDEX IF NOT EXISTS idx_folder_transfers_receiver_id ON folder_transfers(receiver_id);
 CREATE INDEX IF NOT EXISTS idx_pinned_items_user_workspace ON pinned_items(user_id, workspace_id);
 CREATE INDEX IF NOT EXISTS idx_trash_items_workspace_id ON trash_items(workspace_id);
+-- Chỉ mục theo file, và chỉ mục GIN cho tìm chữ
 CREATE INDEX IF NOT EXISTS idx_document_chunks_file_id ON document_chunks(file_id);
 CREATE INDEX IF NOT EXISTS idx_document_chunks_search ON document_chunks USING GIN (search_vector);
 CREATE INDEX IF NOT EXISTS idx_ai_chat_sessions_user_id ON ai_chat_sessions(user_id, updated_at);
@@ -289,6 +329,8 @@ CREATE TABLE IF NOT EXISTS team_events (
 CREATE INDEX IF NOT EXISTS team_events_team_day_idx ON team_events(team_id, day);
 
 -- One share link per file. "anyone" opens without signing in; "restricted" needs workspace access.
+-- Bảng file_links: mỗi file một link (khoá chính file_id)
+-- token duy nhất, access mặc định restricted, cho tải, hạn, bộ đếm lượt mở
 CREATE TABLE IF NOT EXISTS file_links (
   file_id TEXT PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
   token TEXT NOT NULL UNIQUE,
@@ -300,6 +342,7 @@ CREATE TABLE IF NOT EXISTS file_links (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Bảng folder_links: như trên, cho thư mục
 -- One share link per folder, same rules as file_links. Opening it shows the files inside.
 CREATE TABLE IF NOT EXISTS folder_links (
   folder_id TEXT PRIMARY KEY REFERENCES folders(id) ON DELETE CASCADE,

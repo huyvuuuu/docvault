@@ -9,6 +9,8 @@ export class StorageNotFoundError extends Error {
   constructor(key: string) { super(`Stored file not found: ${key}`); }
 }
 
+// Interface FileStorage: mọi kho phải có putFile, getBuffer, getStream, exists, remove
+// unsafeKey: khoá có ".." (cố thoát ra ngoài thư mục) là không an toàn
 // Where the bytes of uploaded files live. The database only keeps the key.
 export interface FileStorage {
   /** Copies a file from disk into storage under `key`. */
@@ -21,6 +23,9 @@ export interface FileStorage {
 
 const unsafeKey = (key: string) => key.split(/[\\/]/).includes("..");
 
+// LocalStorage: lưu trên ổ đĩa, nhận thư mục gốc root
+// resolve(key): khoá kiểu cũ → dùng luôn; khoá không an toàn → coi như không có; còn lại → root + key
+// putFile: tạo thư mục đích nếu chưa có, chép file tạm sang
 // Files on this server's disk. Also reads the absolute or "data/..." paths that older uploads were saved under.
 export class LocalStorage implements FileStorage {
   constructor(private readonly root: string) {}
@@ -37,6 +42,8 @@ export class LocalStorage implements FileStorage {
     await fs.promises.copyFile(filePath, target);
   }
 
+  // LocalStorage.getBuffer: đọc cả file; LocalStorage.getStream: lấy kích thước rồi mở stream đọc từng phần
+  // Không có file → StorageNotFoundError
   async getBuffer(key: string): Promise<Buffer> {
     try { return await fs.promises.readFile(this.resolve(key)); } catch { throw new StorageNotFoundError(key); }
   }
@@ -52,11 +59,14 @@ export class LocalStorage implements FileStorage {
     try { await fs.promises.access(this.resolve(key)); return true; } catch { return false; }
   }
 
+  // LocalStorage.remove: xoá file trên ổ đĩa, không có cũng không lỗi
   async remove(key: string): Promise<void> {
     await fs.promises.rm(this.resolve(key), { force: true });
   }
 }
 
+// S3Storage: lưu trên dịch vụ S3
+// Tạo client với vùng, địa chỉ, kiểu đường dẫn, khoá truy cập; tắt checksum tự động
 type S3Settings = { bucket: string; region: string; endpoint?: string; accessKeyId?: string; secretAccessKey?: string; forcePathStyle: boolean };
 
 // Any S3-compatible service: Supabase Storage, Cloudflare R2, Backblaze B2, MinIO, AWS S3.
@@ -77,11 +87,13 @@ export class S3Storage implements FileStorage {
     });
   }
 
+  // putFile: đo kích thước file tạm, stream lên bucket dưới khoá key
   async putFile(key: string, filePath: string, contentType?: string): Promise<void> {
     const { size } = await fs.promises.stat(filePath);
     await this.client.send(new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: fs.createReadStream(filePath), ContentLength: size, ContentType: contentType }));
   }
 
+  // S3Storage.open: gửi GetObject; không có khoá → StorageNotFoundError
   private async open(key: string) {
     try {
       return await this.client.send(new GetObjectCommand({ Bucket: this.bucket, Key: key }));
@@ -92,6 +104,7 @@ export class S3Storage implements FileStorage {
     }
   }
 
+  // S3Storage.getBuffer: đọc cả body thành Buffer; getStream: trả body dạng stream kèm ContentLength
   async getBuffer(key: string): Promise<Buffer> {
     const result = await this.open(key);
     return Buffer.from(await result.Body!.transformToByteArray());
@@ -111,11 +124,15 @@ export class S3Storage implements FileStorage {
     }
   }
 
+  // S3Storage.remove: DeleteObjectCommand
   async remove(key: string): Promise<void> {
     await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
   }
 }
 
+// createStorage: không có S3_BUCKET → LocalStorage ở data/files; có → S3Storage
+// Tạo storage dùng chung cho cả app (service chỉ biết biến này)
+// newStorageKey: "files/" + một uuid mới
 function createStorage(): FileStorage {
   const bucket = process.env.S3_BUCKET;
   if (!bucket) return new LocalStorage(path.resolve(process.env.LOCAL_STORAGE_DIR ?? "data/files"));

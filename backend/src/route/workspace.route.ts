@@ -1,3 +1,6 @@
+// Yêu cầu: gửi, xem yêu cầu đến, duyệt
+// Workspace được chia sẻ cho mình: xem, rời đi
+// Thành viên của mình: xem, đổi quyền, thu hồi
 import { Router } from "express";
 import { accessible, createRequest, incomingRequests, leaveAccessible, reviewRequest, revokeMember, sharedMembers, updateMember } from "../controller/workspace.controller";
 const workspaceRouter = Router();

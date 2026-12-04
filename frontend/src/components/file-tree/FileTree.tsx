@@ -109,10 +109,13 @@ function FileTree({
   const [uploadParentFolderId, setUploadParentFolderId] = useState<string | null>(null);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  // State editingFolderId: thư mục đang mở ô đổi tên
   const [editingFolderId, setEditingFolderId] = useState<string | null>(null);
   const [editingFileId, setEditingFileId] = useState<string | null>(null);
   const normalizedSearch = searchQuery.trim().toLowerCase();
 
+  // moveDraggedFile: chờ onMoveFile(id, thư mục đích, top/bottom)
+  // Được → báo "File moved."; lỗi → báo lỗi đỏ
   const moveDraggedFile = async (fileId: string, folderId: string | null, placement: "top" | "bottom") => {
     try {
       await onMoveFile(fileId, folderId, placement);
@@ -131,11 +134,15 @@ function FileTree({
     return null;
   };
 
+  // Khi component hiện ra: gắn webkitdirectory cho input thứ hai để nó chọn được cả thư mục
   useEffect(() => {
     folderInputRef.current?.setAttribute("webkitdirectory", "");
     folderInputRef.current?.setAttribute("directory", "");
   }, []);
 
+  // upload(files, parentFolderId): không có file → dừng
+  // Xoá lỗi cũ, bật trạng thái đang tải
+  // Gọi prop onUploadFiles; lỗi → hiện lỗi; cuối cùng tắt đang tải
   const upload = async (files: FileList | null, parentFolderId: string | null = uploadParentFolderId) => {
     if (!files?.length) {
       return;
@@ -151,6 +158,7 @@ function FileTree({
     }
   };
 
+  // openFilePicker / openFolderPicker: nhớ thư mục sẽ tải vào, rồi bấm giùm vào input ẩn để mở hộp chọn
   const openFilePicker = (parentFolderId: string | null = null) => {
     setUploadParentFolderId(parentFolderId);
     fileInputRef.current?.click();
@@ -161,6 +169,7 @@ function FileTree({
     folderInputRef.current?.click();
   };
 
+  // createNewFolder: gọi prop onCreateFolder (không truyền gì → ở gốc), xong mở ô đổi tên cho thư mục mới
   const createNewFolder = async (parentFolderId: string | null = null) => {
     const folder = await onCreateFolder(parentFolderId);
     setEditingFolderId(folder.id);
@@ -226,6 +235,9 @@ function FileTree({
           setIsDraggingFiles(false);
         }
       }}
+      // Khi thả vào cây: chặn trình duyệt mở file, tắt hiệu ứng kéo
+      // Là file trong cây → di chuyển nó
+      // Là file từ máy tính → uploadDroppedItems vào gốc
       onDrop={(event) => {
         event.preventDefault();
         setIsDraggingFiles(false);
@@ -272,6 +284,7 @@ function FileTree({
                   </>
                 ) : null}
               </div>
+              {/* Nút New folder: bấm → createNewFolder() */}
               <button type="button" onClick={() => void createNewFolder()} className="flex h-9 w-9 items-center justify-center gap-2 rounded-lg bg-gray-200/60 text-[13px] font-medium text-gray-800 hover:bg-gray-200 @[34rem]:w-auto @[34rem]:px-3" aria-label="New folder" title="New folder">
                 <i className="ti ti-folder-plus text-base" /><span className="hidden @[34rem]:inline">New folder</span>
               </button>
@@ -372,6 +385,8 @@ function FileTree({
                 onFinishEditing={() => setEditingFolderId(null)}
                 onStartRename={setEditingFolderId}
                 readOnly={readOnly}
+                // Thả lên thư mục → vào thư mục đó, trên cùng
+                // Thả lên một file → vào thư mục cha của file đó, trên hoặc dưới
                 onDropOnFolder={(sourceFileId, folderId) => void moveDraggedFile(sourceFileId, folderId, "top")}
                 onDropOnFile={(sourceFileId, targetFileId, placement) => void moveDraggedFile(sourceFileId, findParentFolderId(targetFileId), placement)}
               />
@@ -481,6 +496,8 @@ function FileTree({
         {normalizedSearch && !hasSearchResults ? (
           <div className="px-4 py-8 text-center text-[11px] text-gray-400">No matching files</div>
         ) : null}
+        {/* Hai input ẩn: một chọn file, một chọn thư mục; cả hai cho chọn nhiều */}
+        {/* Chọn xong → upload(danh sách file), rồi xoá value để lần sau chọn lại cùng file vẫn chạy */}
         <input
           ref={fileInputRef}
           type="file"
@@ -501,6 +518,7 @@ function FileTree({
             event.target.value = "";
           }}
         />
+        {/* Có lỗi tải lên → hiện dòng chữ đỏ */}
         {uploadError ? <p className="mx-4 mt-1 text-[10px] text-red-600">{uploadError}</p> : null}
       </div>
       {isDraggingFiles ? (
@@ -548,6 +566,8 @@ function FileTree({
     }
   }
 
+  // uploadDroppedItems: gom mọi file được thả, kể cả trong thư mục
+  // Không có → dừng; có → bật đang tải, gọi prop onUploadFiles
   async function uploadDroppedItems(dataTransfer: DataTransfer, parentFolderId: string | null) {
     const files = await collectDroppedFiles(dataTransfer);
     if (!files.length) return;

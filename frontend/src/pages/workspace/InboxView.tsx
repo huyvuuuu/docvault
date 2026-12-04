@@ -29,6 +29,7 @@ function InboxView() {
   const [loaded, setLoaded] = useState(false);
   const [movingIds, setMovingIds] = useState<Set<string>>(() => new Set());
 
+  // load: GET /transfers/inbox, lưu danh sách
   const load = useCallback(async () => {
     if (!token) return;
     const response = await apiFetch("/api/workspaces/transfers/inbox", { headers: { Authorization: `Bearer ${token}` } });
@@ -37,12 +38,17 @@ function InboxView() {
     setLoaded(true);
   }, [token]);
 
+  // Gọi ngay (báo lỗi nếu có), rồi mỗi 5 giây
   useEffect(() => {
     const first = window.setTimeout(() => void load().catch((error: unknown) => notify(error instanceof Error ? error.message : "Unable to load received files.", true)), 0);
     const timer = window.setInterval(() => void load().catch(() => undefined), 5_000);
     return () => { window.clearTimeout(first); window.clearInterval(timer); };
   }, [load, notify]);
 
+  // move: đánh dấu đang xử lý
+  // POST /transfers/:id/move; thiếu itemId → lỗi
+  // Gỡ khỏi hộp thư, tải lại cây, focus mục mới, báo, về /workspace
+  // Lỗi → báo, tải lại hộp thư
   const move = async (item: InboxItem) => {
     setMovingIds((current) => new Set(current).add(item.id));
     try {
@@ -63,6 +69,7 @@ function InboxView() {
     }
   };
 
+  // decline: DELETE /transfers/:id; được → gỡ khỏi hộp thư
   const decline = async (item: InboxItem) => {
     const response = await apiFetch(`/api/workspaces/transfers/${item.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token ?? ""}` } });
     if (!response.ok) { notify("Unable to decline the received item.", true); return; }

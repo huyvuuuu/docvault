@@ -7,6 +7,8 @@ const expiryChoices: { label: string; days: number | null }[] = [
   { label: "Never", days: null }, { label: "1 day", days: 1 }, { label: "7 days", days: 7 }, { label: "30 days", days: 30 },
 ];
 
+// ShareDialog: đường /files/:id hoặc /folders/:id
+// State: cài đặt link, lỗi, đang lưu, hạn đang chọn
 // The one share link of a file or folder: copy it, choose who can open it, whether they can download, and when it stops working.
 function ShareDialog({ item, onClose }: { item: ShareTarget; onClose: () => void }) {
   const base = `/${item.kind}s/${item.id}`;
@@ -17,10 +19,12 @@ function ShareDialog({ item, onClose }: { item: ShareTarget; onClose: () => void
   const [saving, setSaving] = useState(false);
   const [expiryDays, setExpiryDays] = useState<number | null | undefined>(undefined);
 
+  // Mở hộp → GET cài đặt (server tạo link nếu chưa có)
   useEffect(() => {
     void linkRequest<LinkSettings>(base, token).then(setSettings).catch((loadError: unknown) => setError(loadError instanceof Error ? loadError.message : "Unable to load the link."));
   }, [base, token]);
 
+  // save: PATCH các thay đổi, nhận lại cài đặt, tải lại cây (hiện nhãn Link)
   const save = async (patch: Record<string, unknown>) => {
     setSaving(true);
     try {
@@ -29,11 +33,13 @@ function ShareDialog({ item, onClose }: { item: ShareTarget; onClose: () => void
     } catch (saveError) { notify(saveError instanceof Error ? saveError.message : "Unable to save.", true); }
     finally { setSaving(false); }
   };
+  // copy: ghép URL /s/<token>, chép vào clipboard, báo ai mở được
   const copy = async () => {
     if (!settings) return;
     await navigator.clipboard.writeText(shareUrl(settings.token)).catch(() => undefined);
     notify(settings.access === "anyone" ? `Link copied. Anyone with it can open the ${noun}.` : "Link copied. Only people with access to your workspace can open it.");
   };
+  // reset: hỏi lại, POST /reset, báo link cũ đã chết
   const reset = async () => {
     if (!window.confirm("Make a new link? The current link stops working for everyone.")) return;
     try { setSettings(await linkRequest<LinkSettings>(`${base}/reset`, token, { method: "POST" })); notify("New link made. The old one no longer works."); }

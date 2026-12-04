@@ -143,6 +143,8 @@ function FolderNode({
   return (
     <div>
       <div
+        // Kéo file của app qua thư mục → cho thả, bật viền sáng; rời đi → tắt viền
+        // Thả → đọc id file, onDropOnFolder(id, folder.id)
         onDragOver={(event) => { if (!readOnly && event.dataTransfer.types.includes("application/x-docvault-file")) { event.preventDefault(); setIsDragTarget(true); } }}
         onDragLeave={() => setIsDragTarget(false)}
         onDrop={(event) => { const sourceId = event.dataTransfer.getData("application/x-docvault-file"); if (!readOnly && sourceId) { event.preventDefault(); event.stopPropagation(); onDropOnFolder?.(sourceId, folder.id); } setIsDragTarget(false); }}
@@ -280,6 +282,7 @@ function FolderNode({
               onDropOnFile={(sourceFileId, placement) => onDropOnFile?.(sourceFileId, file.id, placement)}
             />
           ))}
+          {/* Sắp xếp các thư mục con, mỗi thư mục con vẽ thêm một FolderNode (tự gọi lại chính nó); isOpen = id có trong openFolderIds */}
           {sortFolders(folder.children).map((child) => (
             <FolderNode
               key={child.id}

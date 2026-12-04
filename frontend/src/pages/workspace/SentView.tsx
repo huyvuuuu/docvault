@@ -37,6 +37,7 @@ function SentView() {
   const [loaded, setLoaded] = useState(false);
   const [filter, setFilter] = useState<State | "all">("all");
 
+  // load: GET /transfers/sent
   const load = useCallback(async () => {
     if (!token) return;
     const response = await apiFetch("/api/workspaces/transfers/sent", { headers: { Authorization: `Bearer ${token}` } });
@@ -45,12 +46,15 @@ function SentView() {
     setLoaded(true);
   }, [token]);
 
+  // Gọi ngay, rồi mỗi 8 giây
   useEffect(() => {
     const first = window.setTimeout(() => void load().catch((error: unknown) => notify(error instanceof Error ? error.message : "Unable to load sent items.", true)), 0);
     const timer = window.setInterval(() => void load().catch(() => undefined), 8_000);
     return () => { window.clearTimeout(first); window.clearInterval(timer); };
   }, [load, notify]);
 
+  // cancel: DELETE /transfers/sent/:id
+  // Lỗi → báo và tải lại; được → gỡ khỏi danh sách, báo
   const cancel = async (item: SentItem) => {
     const response = await apiFetch(`/api/workspaces/transfers/sent/${item.id}`, { method: "DELETE", headers: { Authorization: `Bearer ${token ?? ""}` } });
     if (!response.ok) {

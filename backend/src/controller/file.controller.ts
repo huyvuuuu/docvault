@@ -8,16 +8,21 @@ import { getAuthenticatedUser } from "../middlewares/auth.middleware";
 import { AuthError } from "../service/auth.service";
 import { PermissionError, requireFileView, requireWorkspaceOwner, requireWorkspaceView } from "../service/permission.service";
 
+// getWorkspaceId: lấy :workspaceId trên URL (là mảng thì lấy phần tử đầu)
 function getWorkspaceId(request: Request): string {
   const value = request.params.workspaceId;
   return Array.isArray(value) ? value[0] : value;
 }
 
+// getRelativePaths: mảng → giữ các chuỗi; một chuỗi → bọc thành mảng; khác → mảng rỗng
 function getRelativePaths(value: unknown): string[] {
   if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string");
   return typeof value === "string" ? [value] : [];
 }
 
+// Lấy workspaceId; requireWorkspaceView trả mức quyền của người gọi
+// Trả JSON cây; có phải chủ không quyết định có lấy file riêng tư hay không
+// Lỗi → sendFileError
 export async function getTree(request: Request, response: Response): Promise<void> {
   try {
     const workspaceId = getWorkspaceId(request); const access = await requireWorkspaceView(getAuthenticatedUser(request).id, workspaceId); response.json(await getWorkspaceTree(workspaceId, access === "owner"));
@@ -26,6 +31,10 @@ export async function getTree(request: Request, response: Response): Promise<voi
   }
 }
 
+// Lấy userId; không phải chủ → 403
+// Lấy uploads = request.files (multer đã để sẵn); parentFolderId rỗng thì null
+// Gọi uploadWorkspaceFiles với workspace, thư mục cha, người tải, các file, đường dẫn tương đối
+// Lấy lại cả cây, trả 201; lỗi → sendFileError
 export async function uploadFiles(request: Request, response: Response): Promise<void> {
   try {
     const userId = getAuthenticatedUser(request).id;
@@ -47,6 +56,10 @@ export async function uploadFiles(request: Request, response: Response): Promise
   }
 }
 
+// updateFile: lấy fileId từ URL
+// Tìm file (404 nếu không có), requireWorkspaceOwner trên workspace của nó
+// updateWorkspaceFile(fileId, body), trả id, tên, quyền, thư mục, thứ tự
+// Lỗi → sendFileError đổi thành mã HTTP
 export async function updateFile(request: Request, response: Response): Promise<void> {
   try {
     const fileId = Array.isArray(request.params.fileId) ? request.params.fileId[0] : request.params.fileId;
@@ -58,6 +71,8 @@ export async function updateFile(request: Request, response: Response): Promise<
   }
 }
 
+// deleteFile: tìm file, chỉ chủ
+// deleteWorkspaceFile(fileId, người xoá), trả 204
 export async function deleteFile(request: Request, response: Response): Promise<void> {
   try {
     const fileId = Array.isArray(request.params.fileId) ? request.params.fileId[0] : request.params.fileId;
@@ -69,11 +84,14 @@ export async function deleteFile(request: Request, response: Response): Promise<
   }
 }
 
+// sendObject: biết kích thước thì đặt Content-Length; pipeline nối stream của kho vào response
 async function sendObject(response: Response, object: StoredObject): Promise<void> {
   if (object.size !== undefined) response.setHeader("Content-Length", String(object.size));
   await pipeline(object.stream, response);
 }
 
+// failStream: đã gửi một phần → chỉ còn cách cắt kết nối
+// Kho không còn file → 404; lỗi khác → sendFileError
 // A failure after the first bytes were sent can only cut the connection.
 function failStream(error: unknown, response: Response): void {
   if (response.headersSent) { response.destroy(error instanceof Error ? error : undefined); return; }
@@ -81,6 +99,10 @@ function failStream(error: unknown, response: Response): void {
   sendFileError(error, response);
 }
 
+// downloadFile: lấy fileId, tìm file (404 nếu không có)
+// requireFileView kiểm tra quyền xem; view_only → 403
+// Lấy stream từ kho; attachment(tên) để trình duyệt lưu thành file; đặt Content-Type
+// Gửi stream; lỗi → failStream
 export async function downloadFile(request: Request, response: Response): Promise<void> {
   try {
     const fileId = Array.isArray(request.params.fileId) ? request.params.fileId[0] : request.params.fileId;
@@ -96,6 +118,7 @@ export async function downloadFile(request: Request, response: Response): Promis
   }
 }
 
+// getFileMetadata: tìm file, kiểm tra quyền xem, trả nguyên dòng file dạng JSON
 export async function getFileMetadata(request: Request, response: Response): Promise<void> {
   try {
     const fileId = Array.isArray(request.params.fileId) ? request.params.fileId[0] : request.params.fileId;
@@ -105,6 +128,8 @@ export async function getFileMetadata(request: Request, response: Response): Pro
   } catch (error) { sendFileError(error, response); }
 }
 
+// getFileContent: tìm file, kiểm tra quyền xem (không xét view_only)
+// Lấy stream từ kho, đặt Content-Type, gửi bytes gốc
 export async function getFileContent(request: Request, response: Response): Promise<void> {
   try {
     const fileId = Array.isArray(request.params.fileId) ? request.params.fileId[0] : request.params.fileId;
@@ -115,6 +140,9 @@ export async function getFileContent(request: Request, response: Response): Prom
   } catch (error) { failStream(error, response); }
 }
 
+// getFilePreview: tìm file, kiểm tra quyền xem
+// getPreview: là HTML → send; là stream → đặt Content-Type rồi gửi stream
+// PreviewError → 422 kèm lời nhắn; lỗi khác → failStream
 export async function getFilePreview(request: Request, response: Response): Promise<void> {
   try {
     const fileId = Array.isArray(request.params.fileId) ? request.params.fileId[0] : request.params.fileId;
@@ -129,6 +157,8 @@ export async function getFilePreview(request: Request, response: Response): Prom
   }
 }
 
+// sendFileError: FileError, PermissionError, AuthError → trả đúng mã của chúng kèm message
+// Lỗi khác → 500
 function sendFileError(error: unknown, response: Response): void {
   if (error instanceof FileError) {
     response.status(error.statusCode).json({ message: error.message });
@@ -138,6 +168,8 @@ function sendFileError(error: unknown, response: Response): void {
   response.status(500).json({ message: "Unable to process files." });
 }
 
+// searchContent: người gọi, chữ cần tìm từ ?q=, id workspace
+// Trả kết quả của searchWorkspaceContent
 export async function searchContent(request: Request, response: Response): Promise<void> {
   try {
     const userId = getAuthenticatedUser(request).id;

@@ -2,6 +2,7 @@ import { useWorkspace } from "../../context/WorkspaceContext";
 import { toFileType } from "../../lib/fileTypes";
 import FileTypeIcon from "../../components/common/FileTypeIcon";
 
+// Giữ 30 ngày; daysLeft: 30 trừ số ngày từ deleted_at, không âm
 const retentionDays = 30;
 
 function daysLeft(deletedAt: string): number {
@@ -11,6 +12,7 @@ function daysLeft(deletedAt: string): number {
 }
 
 // Deleted items wait here for 30 days before they are removed for good.
+// TrashView: lấy trash, fileTree, notify từ context; fail hiện lỗi
 function TrashView() {
   const { trash, fileTree, notify } = useWorkspace();
   const fail = (error: unknown, fallback: string) => notify(error instanceof Error ? error.message : fallback, true);
@@ -23,6 +25,7 @@ function TrashView() {
             <h1 className="text-2xl font-semibold text-gray-950">Trash</h1>
             <p className="mt-1 text-[13px] text-gray-500">Items are deleted forever after {retentionDays} days.</p>
           </div>
+          {/* Có mục → hai nút: Restore all (xong tải lại cây) và Empty trash (hỏi confirm) */}
           {trash.items.length > 0 ? (
             <>
               <button
@@ -39,6 +42,8 @@ function TrashView() {
           ) : null}
         </header>
 
+        {/* Mỗi mục một dòng: biểu tượng, tên, ngày xoá */}
+        {/* Số ngày còn lại, ≤ 5 ngày thì chữ đỏ */}
         {trash.items.length > 0 ? (
           <div className="overflow-hidden rounded-2xl border border-gray-200">
             <div className="grid grid-cols-[minmax(0,1fr)_130px_110px_88px] gap-4 border-b border-gray-200 bg-[#faf9f7] px-5 py-2.5 text-xs font-medium text-gray-500">
@@ -55,6 +60,7 @@ function TrashView() {
                   <span className="text-[13px] text-gray-500">{new Date(item.deleted_at.includes("T") ? item.deleted_at : `${item.deleted_at.replace(" ", "T")}Z`).toLocaleDateString()}</span>
                   <span className={`text-[13px] ${left <= 5 ? "text-red-700" : "text-gray-500"}`}>{left} day{left === 1 ? "" : "s"}</span>
                   <div className="flex justify-end gap-1">
+                    {/* Nút khôi phục: trash.restore, tải lại cây, focus mục vừa về */}
                     <button
                       type="button"
                       onClick={() => void trash.restore(item.id).then(async () => { await fileTree.refreshTree(true); if (item.item_type === "file") fileTree.focusFile(item.item_id); else fileTree.focusFolder(item.item_id); }).catch((error: unknown) => fail(error, "Unable to restore item."))}
@@ -62,6 +68,7 @@ function TrashView() {
                       aria-label={`Restore ${item.name}`}
                       title="Restore"
                     ><i className="ti ti-restore text-lg" /></button>
+                    {/* Nút xoá vĩnh viễn: trash.purge */}
                     <button
                       type="button"
                       onClick={() => void trash.purge(item.id).catch((error: unknown) => fail(error, "Unable to delete item forever."))}

@@ -1,14 +1,19 @@
+// Lấy thư viện file, đường dẫn, AsyncLocalStorage (nhớ transaction), pg (Postgres) và env
 import fs from "node:fs";
 import path from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import pg from "pg";
 import { env } from "../config/env";
 
+// Bảo pg trả cột thời gian thành chuỗi ISO, số lớn và số thập phân thành number
 // timestamptz columns come back as ISO strings, 64-bit integers and numerics as numbers.
 pg.types.setTypeParser(1184, (value) => new Date(value).toISOString());
 pg.types.setTypeParser(20, (value) => Number(value));
 pg.types.setTypeParser(1700, (value) => Number(value));
 
+// Tạo pool: nhóm kết nối dùng chung, nối tới env.databaseUrl
+// Tối đa DATABASE_POOL_SIZE kết nối (mặc định 10)
+// DATABASE_SSL=true thì bật SSL
 export const pool = new pg.Pool({
   connectionString: env.databaseUrl,
   max: Number(process.env.DATABASE_POOL_SIZE ?? 10),
@@ -16,11 +21,17 @@ export const pool = new pg.Pool({
   ssl: process.env.DATABASE_SSL === "true" ? { rejectUnauthorized: false } : undefined,
 });
 
+// Tạo transactionClient: nhớ kết nối của transaction đang chạy
+// Kiểu Compiled = { text: câu SQL đã đổi, values: mảng giá trị }
 // The client of the transaction that is running, so repositories need not pass it around.
 const transactionClient = new AsyncLocalStorage<pg.PoolClient>();
 
 type Compiled = { text: string; values: unknown[] };
 
+// Hàm compile(sql, params) đổi câu SQL sang dạng Postgres hiểu:
+// Nếu tham số là một object (kiểu { id, name }): mỗi @tên → $1, $2…, giá trị lấy theo tên đẩy vào values
+// Nếu không: mỗi ? → $1, $2… theo thứ tự, giá trị đẩy vào values
+// Trả { text, values }: câu SQL và giá trị đi RIÊNG, không ghép vào nhau → không bị SQL injection
 // Statements are written with `?` (in order) or `@name` (from an object) and turned into $1, $2, ...
 function compile(sql: string, params: unknown[]): Compiled {
   const first = params[0];
@@ -39,11 +50,16 @@ function compile(sql: string, params: unknown[]): Compiled {
   return { text, values };
 }
 
+// Hàm run(sql, params): compile trước
+// Đang trong transaction thì chạy bằng kết nối của nó, không thì bằng pool
 async function run(sql: string, params: unknown[]): Promise<pg.QueryResult> {
   const { text, values } = compile(sql, params);
   return (transactionClient.getStore() ?? pool).query(text, values);
 }
 
+// Kiểu Statement có get (một dòng), all (mọi dòng), run (ghi, trả số dòng bị đổi)
+// Object db: get / all / run / exec chạy SQL ngay
+// db.prepare(sql): giữ câu SQL lại, trả Statement để repository gọi nhiều lần
 export type Statement = {
   get: <T = any>(...params: unknown[]) => Promise<T | undefined>;
   all: <T = any>(...params: unknown[]) => Promise<T[]>;
@@ -81,6 +97,7 @@ export const db = {
 };
 
 // Creates the tables on a new database. Safe to run on every start.
+// Tạo dbReady: đọc toàn bộ scheme.sql rồi gửi cho Postgres chạy, ngay khi file được import
 export const dbReady: Promise<void> = (async () => {
   const schema = fs.readFileSync(path.resolve("src/db/scheme.sql"), "utf8");
   await pool.query(schema);

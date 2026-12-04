@@ -69,6 +69,9 @@ function scoreResult(query: string, result: AiSearchResult): number {
   }, 0);
 }
 
+// toFtsQuery: tách theo khoảng trắng, bỏ ký tự không phải chữ/số
+// Bỏ từ < 2 ký tự, tối đa 8 từ
+// Mỗi từ thêm :* (khớp đầu từ), nối bằng "hoặc"
 export function toFtsQuery(query: string): string {
   return query
     .split(/\s+/)

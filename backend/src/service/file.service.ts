@@ -1,3 +1,4 @@
+// Lấy thư viện file, đường dẫn, randomUUID, các hàm repository, kho file và hàm đánh chỉ mục
 import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -9,6 +10,9 @@ import { createTrashItem } from "../respository/trash.repository";
 import { indexFileContent } from "./document-index.service";
 import { newStorageKey, storage } from "./storage.service";
 
+// Khai báo kiểu dữ liệu gửi cho frontend (camelCase):
+// TreeFile: một file; TreeFolder: một thư mục chứa files và children (thư mục con)
+// WorkspaceTree: { folders: thư mục ở gốc, rootFiles: file ở gốc }
 type TreeFile = {
   id: string;
   name: string;
@@ -45,12 +49,15 @@ export class FileError extends Error {
   }
 }
 
+// getDownloadableFile: tìm file theo id; không có → 404
 export async function getDownloadableFile(fileId: string): Promise<FileRecord> {
   const file = await findFileById(fileId);
   if (!file) throw new FileError(404, "File not found.");
   return file;
 }
 
+// updateWorkspaceFile, nhánh đổi tên: trim, rỗng → 400
+// renameFile; không thấy → 404
 export async function updateWorkspaceFile(fileId: string, input: { name?: unknown; visibility?: unknown; folderId?: unknown; placement?: unknown }): Promise<FileRecord> {
   if (typeof input.name === "string") {
     const name = input.name.trim();
@@ -59,6 +66,9 @@ export async function updateWorkspaceFile(fileId: string, input: { name?: unknow
     if (!file) throw new FileError(404, "File not found.");
     return file;
   }
+  // Nhánh quyền: chỉ nhận "public"/"private"
+  // updateFileVisibility; không thấy → 404
+  // Public và nằm trong thư mục → publishFolderAncestors
   if (input.visibility === "public" || input.visibility === "private") {
     const file = await updateFileVisibility(fileId, input.visibility);
     if (!file) throw new FileError(404, "File not found.");
@@ -67,6 +77,9 @@ export async function updateWorkspaceFile(fileId: string, input: { name?: unknow
     }
     return file;
   }
+  // Nhánh di chuyển: folderId là null hoặc chuỗi
+  // Đọc file nguồn; có thư mục đích thì phải cùng workspace, không thì 400
+  // moveFile với placement top (mặc định) hoặc bottom
   if (input.folderId === null || typeof input.folderId === "string") {
     const source = await findFileById(fileId);
     if (!source) throw new FileError(404, "File not found.");
@@ -78,15 +91,21 @@ export async function updateWorkspaceFile(fileId: string, input: { name?: unknow
     if (!file) throw new FileError(404, "File not found.");
     return file;
   }
+  // Không có trường nào hợp lệ → 400
   throw new FileError(400, "Provide a file name or visibility.");
 }
 
+// deleteWorkspaceFile: đọc file, softDeleteFile; không được → 404
+// createTrashItem ghi vào thùng rác
 export async function deleteWorkspaceFile(fileId: string, userId: string): Promise<void> {
   const file = await findFileById(fileId);
   if (!file || !(await softDeleteFile(fileId))) throw new FileError(404, "File not found.");
   await createTrashItem(file.workspace_id, "file", file.id, userId);
 }
 
+// Không có workspace → 404
+// Lấy mọi file chưa xoá
+// File công khai nằm trong thư mục → đánh dấu công khai cả thư mục cha (ghi vào database)
 export async function getWorkspaceTree(workspaceId: string, includePrivate = true): Promise<WorkspaceTree> {
   if (!(await workspaceExists(workspaceId))) {
     throw new FileError(404, "Workspace not found.");
@@ -98,9 +117,13 @@ export async function getWorkspaceTree(workspaceId: string, includePrivate = tru
       await publishFolderAncestors(file.folder_id);
     }
   }
+  // Lấy mọi thư mục chưa xoá
+  // Là chủ → giữ hết; không phải chủ → chỉ file public và những thư mục cần hiện
   const allFolders = await findFoldersByWorkspace(workspaceId);
   const files = allFiles.filter((file) => includePrivate || file.visibility === "public");
   const folders = includePrivate ? allFolders : visibleFoldersForSharedWorkspace(allFolders, files);
+  // Tạo Map nodes: id → thư mục (kèm files và children rỗng)
+  // Đẩy từng file vào files của thư mục chứa nó
   const nodes = new Map<string, TreeFolder>();
 
   folders.forEach((folder) => {
@@ -114,6 +137,8 @@ export async function getWorkspaceTree(workspaceId: string, includePrivate = tru
     }
   });
 
+  // Với mỗi thư mục: có cha → đẩy vào children của cha; không có → vào rootFolders
+  // Trả { folders: rootFolders, rootFiles: file không có thư mục }
   const rootFolders: TreeFolder[] = [];
   folders.forEach((folder) => {
     const node = nodes.get(folder.id);
@@ -133,6 +158,9 @@ export async function getWorkspaceTree(workspaceId: string, includePrivate = tru
   };
 }
 
+// Bắt đầu với các thư mục public
+// Với mỗi file được thấy: đi ngược từ thư mục chứa nó lên gốc, thêm từng thư mục vào tập
+// Trả các thư mục nằm trong tập
 function visibleFoldersForSharedWorkspace(folders: FolderRecord[], visibleFiles: FileRecord[]): FolderRecord[] {
   const folderById = new Map(folders.map((folder) => [folder.id, folder]));
   const visibleIds = new Set(
@@ -154,6 +182,7 @@ function visibleFoldersForSharedWorkspace(folders: FolderRecord[], visibleFiles:
   return folders.filter((folder) => visibleIds.has(folder.id));
 }
 
+// uploadWorkspaceFiles nhận một object, tách ra workspaceId, parentFolderId, userId, uploads (file multer: path, originalname, mimetype, size), relativePaths
 export async function uploadWorkspaceFiles({
   workspaceId,
   parentFolderId,
@@ -167,6 +196,9 @@ export async function uploadWorkspaceFiles({
   uploads: Express.Multer.File[];
   relativePaths: string[];
 }): Promise<void> {
+  // Không có workspace → 404
+  // Có thư mục cha mà không tìm thấy hoặc thuộc workspace khác → 400
+  // Không có file nào → 400
   if (!(await workspaceExists(workspaceId))) {
     throw new FileError(404, "Workspace not found.");
   }
@@ -180,12 +212,19 @@ export async function uploadWorkspaceFiles({
     throw new FileError(400, "Choose at least one file.");
   }
 
+  // Với mỗi file (kèm số thứ tự index):
+  // Lấy đường dẫn tương đối, cắt theo / → ["bao-cao", "q1", "a.pdf"]
+  // Phần cuối là tên file, phần còn lại là các thư mục
+  // ensureFolderPath tìm hoặc tạo các thư mục đó, trả id thư mục cuối
   for (const [index, upload] of uploads.entries()) {
     const relativePath = relativePaths[index] || upload.originalname;
     const pathParts = relativePath.replaceAll("\\", "/").split("/").filter(Boolean);
     const name = pathParts.pop() || upload.originalname;
     const folderId = await ensureFolderPath(workspaceId, parentFolderId, pathParts, userId);
 
+    // Sinh khoá files/<uuid>
+    // Chép file tạm vào kho dưới khoá đó
+    // finally: thành công hay lỗi cũng xoá file tạm
     const storageKey = newStorageKey();
     try {
       await storage.putFile(storageKey, upload.path, upload.mimetype || undefined);
@@ -193,6 +232,8 @@ export async function uploadWorkspaceFiles({
       await fs.promises.rm(upload.path, { force: true });
     }
 
+    // Thêm một dòng files: id mới, thư mục, tên, loại (đoán từ đuôi), MIME, kích thước, thứ tự, khoá trong kho, người tải
+    // Đánh chỉ mục nội dung để tìm kiếm được
     const file = await createFile({
       id: randomUUID(),
       workspaceId,
@@ -209,6 +250,9 @@ export async function uploadWorkspaceFiles({
   }
 }
 
+// Bắt đầu từ thư mục cha được chọn
+// Với mỗi tên thư mục: tìm thư mục con cùng tên; có → dùng id đó, chưa có → tạo mới
+// Trả id thư mục cuối (null nếu không có thư mục nào)
 async function ensureFolderPath(workspaceId: string, parentFolderId: string | null, segments: string[], userId: string): Promise<string | null> {
   let currentParentId = parentFolderId;
   for (const segment of segments) {
@@ -220,6 +264,9 @@ async function ensureFolderPath(workspaceId: string, parentFolderId: string | nu
   return currentParentId;
 }
 
+// toTreeFolder / toTreeFile: đổi một dòng database (snake_case) sang dạng frontend cần (camelCase)
+// created_at → date đã định dạng; size_bytes → chuỗi "1.2 MB"; loại file tính từ tên
+// Có link công khai thì thêm linkOn: true
 function toTreeFolder(folder: FolderRecord): Omit<TreeFolder, "files" | "children"> {
   return {
     id: folder.id,

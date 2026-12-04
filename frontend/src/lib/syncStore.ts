@@ -1,3 +1,5 @@
+// IndexedDB docvault-sync, một object store kv
+// openDatabase: mở (tạo store lần đầu)
 // Small IndexedDB key-value store. A FileSystemDirectoryHandle can only be kept in IndexedDB.
 const databaseName = "docvault-sync";
 const storeName = "kv";
@@ -11,6 +13,8 @@ function openDatabase(): Promise<IDBDatabase> {
   });
 }
 
+// run: mở DB, chạy một thao tác trong transaction, đóng DB
+// Đổi callback onsuccess/onerror thành Promise
 async function run<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const database = await openDatabase();
   try {
@@ -24,6 +28,7 @@ async function run<T>(mode: IDBTransactionMode, action: (store: IDBObjectStore) 
   }
 }
 
+// kvGet, kvSet, kvDelete
 export const kvGet = <T>(key: string) => run<T | undefined>("readonly", (store) => store.get(key));
 export const kvSet = (key: string, value: unknown) => run("readwrite", (store) => store.put(value, key));
 export const kvDelete = (key: string) => run("readwrite", (store) => store.delete(key));

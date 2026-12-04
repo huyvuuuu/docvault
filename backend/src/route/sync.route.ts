@@ -1,3 +1,5 @@
+// Liên kết đồng bộ: xem, đăng ký/cập nhật (PUT), xoá
+// Đổi tên máy
 import { Router } from "express";
 import { getSyncLinks, putSyncLink, removeSyncLink, renameDevice } from "../controller/sync.controller";
 

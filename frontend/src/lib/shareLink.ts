@@ -1,6 +1,8 @@
+// Lấy apiFetch, apiUrl và kiểu FileType
 import { apiFetch, apiUrl } from "./api";
 import type { FileType } from "../types/file";
 
+// Kiểu dữ liệu: cài đặt link, mục được chia sẻ, thông tin trả cho người mở
 export type LinkSettings = {
   token: string; access: "anyone" | "restricted"; allowDownload: boolean; expiresAt: string | null;
   expired: boolean; openCount: number; lastOpenedAt: string | null;
@@ -13,8 +15,12 @@ export type SharedInfo =
   | (SharedCommon & SharedEntry & { kind: "file" })
   | (SharedCommon & { kind: "folder"; name: string; files: SharedEntry[] });
 
+// shareUrl: origin + /s/ + token
 export const shareUrl = (token: string) => `${window.location.origin}/s/${token}`;
 
+// linkRequest: gắn Bearer nếu có, Content-Type nếu có body
+// Gọi /api/links + path, đọc JSON
+// Lỗi → ném Error kèm status và body
 export async function linkRequest<T>(path: string, token: string | null, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -25,6 +31,8 @@ export async function linkRequest<T>(path: string, token: string | null, init: R
   return body;
 }
 
+// sharedFileUrl: ghép ?file, ?session, ?download nếu có
+// URL /api/links/s/:token/content hoặc /preview
 export const sharedFileUrl = (linkToken: string, part: "content" | "preview", session: string | null, download = false, fileId?: string) => {
   const query = new URLSearchParams();
   if (fileId) query.set("file", fileId);

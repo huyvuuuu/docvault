@@ -12,11 +12,15 @@ type SendPanelProps = {
   onSent: () => void;
 };
 
+// SendPanel: 4 số mã người nhận, lời nhắn, đang gửi
 function SendPanel({ items, token, onRemoveItem, onSent }: SendPanelProps) {
   const [recipientDigits, setRecipientDigits] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
 
+  // send: thiếu mã, không có mục hoặc đang gửi → thôi
+  // POST /transfers với recipientCode và itemIds
+  // Lỗi → hiện message; được → "Sent successfully.", onSent
   const send = async () => {
     if (recipientDigits.length !== 4 || !items.length || sending) return;
     setSending(true);

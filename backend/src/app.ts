@@ -18,6 +18,8 @@ import syncRouter from "./route/sync.route";
 import teamRouter from "./route/team.route";
 import fileLinkRouter from "./route/file-link.route";
 
+// Tạo app Express; tin proxy của Render để biết IP thật
+// Gắn lần lượt: cors (site nào được gọi API) → helmet (header bảo mật) → compression (nén) → express.json (đọc body JSON, tối đa 1MB)
 const app = express();
 
 // Behind Render's proxy, the real client address is in X-Forwarded-For; rate limits need it.
@@ -30,6 +32,8 @@ app.use(helmet({ contentSecurityPolicy: false, crossOriginEmbedderPolicy: false,
 app.use(compression());
 app.use(express.json({ limit: "1mb" }));
 
+// Tạo apiLimiter: 600 request/phút/IP, áp cho mọi /api
+// Tạo emailLimiter: 10 lần/10 phút/IP, áp cho /api/auth/email và việc vào nhóm bằng link
 const tooMany = { message: "Too many requests. Please wait a moment and try again." };
 const apiLimiter = rateLimit({ windowMs: 60_000, limit: 600, standardHeaders: "draft-7", legacyHeaders: false, message: tooMany });
 // Sending a verification email and guessing codes are the abusable calls.
@@ -39,12 +43,14 @@ app.use("/api/auth/email", emailLimiter);
 // Joining by link can create guest accounts, so it gets the same tight limit.
 app.post("/api/teams/join/:token", emailLimiter);
 
+// /api/health để kiểm tra server; /auth/callback nhận token sau khi đăng nhập Google
 app.get("/api/health", (_request, response) => {
   response.json({ message: "Stargate backend is running." });
 });
 
 app.get("/auth/callback", webCallback);
 
+// Gắn router theo tiền tố đường dẫn; nhiều router cùng /api/workspaces thì Express thử lần lượt từ trên xuống
 app.use("/api/auth", authRouter);
 app.use("/api/ai", aiRouter);
 app.use("/api/sync", syncRouter);
@@ -58,6 +64,9 @@ app.use("/api/workspaces", fileRouter);
 app.use("/api/workspaces", trashRouter);
 app.use("/api/workspaces", noteRouter);
 
+// Nếu đã build frontend: phục vụ file tĩnh trong frontend/dist
+// Đường dẫn không bắt đầu bằng /api → trả index.html để React tự lo route
+// Xuất app cho server.ts
 const frontendDist = path.resolve(process.cwd(), "../frontend/dist");
 const frontendIndex = path.join(frontendDist, "index.html");
 if (fs.existsSync(frontendIndex)) {

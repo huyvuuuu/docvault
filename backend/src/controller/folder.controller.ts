@@ -1,9 +1,13 @@
+// Lấy kiểu Request/Response, hàm của folder.service, getAuthenticatedUser, requireWorkspaceOwner
 import type { Request, Response } from "express";
 import { FolderError, createWorkspaceFolder, deleteWorkspaceFolder, ensureWorkspaceFolderPath, updateWorkspaceFolder } from "../service/folder.service";
 import { getAuthenticatedUser } from "../middlewares/auth.middleware";
 import { requireWorkspaceOwner } from "../service/permission.service";
 import { findFolderById } from "../respository/folder.repository";
 
+// Lấy userId từ JWT; lấy workspaceId từ URL
+// Không phải chủ → ném lỗi
+// Gọi createWorkspaceFolder với name và parentFolderId lấy thẳng từ body (service sẽ kiểm tra)
 export async function createFolder(request: Request, response: Response): Promise<void> {
   try {
     const userId = getAuthenticatedUser(request).id;
@@ -18,6 +22,7 @@ export async function createFolder(request: Request, response: Response): Promis
       userId,
     });
 
+    // Trả 201 với JSON thư mục mới: đổi parent_folder_id → parentFolderId, created_at → date; files, children rỗng
     response.status(201).json({
       id: folder.id,
       name: folder.name,
@@ -28,6 +33,7 @@ export async function createFolder(request: Request, response: Response): Promis
       files: [],
       children: [],
     });
+  // FolderError → trả đúng mã của nó; lỗi khác (kể cả PermissionError) → 500
   } catch (error) {
     if (error instanceof FolderError) {
       response.status(error.statusCode).json({ message: error.message });
@@ -38,6 +44,11 @@ export async function createFolder(request: Request, response: Response): Promis
   }
 }
 
+// ensureFolderPath: người gọi, workspaceId, chỉ chủ
+// ensureWorkspaceFolderPath(đường dẫn, thư mục cha)
+// Không có thư mục nào (đường dẫn rỗng) → 204
+// Có → 201 kèm thư mục cuối của đường dẫn
+// Lỗi FolderError → mã của nó, lỗi khác → 500
 export async function ensureFolderPath(request: Request, response: Response): Promise<void> {
   try {
     const userId = getAuthenticatedUser(request).id;
@@ -77,6 +88,10 @@ export async function ensureFolderPath(request: Request, response: Response): Pr
   }
 }
 
+// renameFolder (thực ra là mọi thay đổi): lấy folderId
+// Tìm thư mục, có thì requireWorkspaceOwner
+// updateWorkspaceFolder(folderId, body), trả id, tên, ngày, quyền
+// catch chỉ nhận FolderError; 403 của phân quyền rơi xuống 500
 export async function renameFolder(request: Request, response: Response): Promise<void> {
   try {
     const folderId = Array.isArray(request.params.folderId) ? request.params.folderId[0] : request.params.folderId;
@@ -97,6 +112,8 @@ export async function renameFolder(request: Request, response: Response): Promis
   }
 }
 
+// deleteFolder: tìm thư mục, chỉ chủ
+// deleteWorkspaceFolder, trả 204; lỗi như renameFolder
 export async function deleteFolder(request: Request, response: Response): Promise<void> {
   try {
     const folderId = Array.isArray(request.params.folderId) ? request.params.folderId[0] : request.params.folderId;

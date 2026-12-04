@@ -1,3 +1,5 @@
+// Tạo folderRouter, mỗi dòng: phương thức + đường dẫn → hàm của controller
+// POST /folders → createFolder; POST /folders/ensure-path; PATCH và DELETE /folders/:folderId
 import { Router } from "express";
 import { createFolder, deleteFolder, ensureFolderPath, renameFolder } from "../controller/folder.controller";
 

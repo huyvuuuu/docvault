@@ -34,6 +34,8 @@ function SharedView() {
 
   const headers = useCallback(() => ({ "Content-Type": "application/json", Authorization: `Bearer ${token ?? ""}` }), [token]);
 
+  // loadRequests: GET /requests/incoming, lưu danh sách
+  // Gọi ngay, rồi mỗi 5 giây; rời trang thì dừng
   const loadRequests = useCallback(async () => {
     if (!token) return;
     const response = await apiFetch("/api/workspaces/requests/incoming", { headers: headers() });
@@ -45,6 +47,8 @@ function SharedView() {
     return () => { window.clearTimeout(first); window.clearInterval(timer); };
   }, [loadRequests]);
 
+  // sendRequest: POST /requests với ownerCode DVT-xxxx
+  // Lỗi → hiện message dưới ô; được → xoá ô, báo đã gửi
   const sendRequest = async () => {
     setRequestMessage(null);
     const response = await apiFetch("/api/workspaces/requests", { method: "POST", headers: headers(), body: JSON.stringify({ ownerCode: `DVT-${ownerDigits}` }) });
@@ -58,6 +62,9 @@ function SharedView() {
     notify("Access request sent.");
   };
 
+  // review: quyền chọn cho yêu cầu này (mặc định chỉ xem)
+  // PATCH /requests/:id với { action, permission }; lỗi → báo
+  // Được → tải lại yêu cầu, thành viên, số đếm; báo
   const review = async (request: IncomingRequest, action: "approve" | "reject") => {
     const permission = permissions[request.id] === "download" ? "view_download" : "view_only";
     const response = await apiFetch(`/api/workspaces/requests/${request.id}`, { method: "PATCH", headers: headers(), body: JSON.stringify({ action, permission }) });

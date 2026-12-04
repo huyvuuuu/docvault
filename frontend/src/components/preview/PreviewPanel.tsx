@@ -22,6 +22,8 @@ type PreviewPanelProps = {
 
 type PreviewTab = "preview" | "metadata" | "notes";
 
+// PreviewPanel: state tab đang mở, mức zoom, ghi chú
+// Đổi sang file khác → về tab Preview, tải ghi chú của file đó
 function PreviewPanel({ file, onClose, onDownload, canDownload = true }: PreviewPanelProps) {
   const [activeTab, setActiveTab] = useState<PreviewTab>("preview");
   const [zoom, setZoom] = useState(100);
@@ -78,6 +80,7 @@ function PreviewPanel({ file, onClose, onDownload, canDownload = true }: Preview
               {tab === "notes" && notes.length > 0 ? <span className="ml-1 rounded-full bg-orange-100 px-1 text-[9px] text-orange-700">{notes.length}</span> : null}
             </button>
           ))}
+          {/* Nút tải: chỉ hiện khi canDownload, bấm → onDownload */}
           {canDownload ? <button type="button" onClick={onDownload} className="grid h-8 w-8 place-items-center rounded-lg hover:bg-gray-100" aria-label="Download">
             <i className="ti ti-download text-sm" />
           </button> : null}
@@ -92,6 +95,7 @@ function PreviewPanel({ file, onClose, onDownload, canDownload = true }: Preview
         </div>
       </header>
 
+      {/* Tab Preview → FilePreview */}
       {activeTab === "preview" ? <FilePreview file={file} zoom={zoom} setZoom={setZoom} /> : null}
       {activeTab === "metadata" ? <MetadataTab file={file} /> : null}
       {activeTab === "notes" ? (
@@ -108,6 +112,7 @@ function PreviewPanel({ file, onClose, onDownload, canDownload = true }: Preview
   );
 }
 
+// FilePreview: thanh zoom ở trên, PreviewContent ở dưới
 function FilePreview({ file, zoom, setZoom }: { file: DocFile; zoom: number; setZoom: (value: number) => void }) {
   const setSafeZoom = (value: number) => setZoom(Math.max(60, Math.min(160, value)));
   const typeStyle = fileTypeStyles[file.type];
@@ -131,6 +136,7 @@ function FilePreview({ file, zoom, setZoom }: { file: DocFile; zoom: number; set
         </div>
       </div>
 
+      {/* Vùng cuộn chứa PreviewContent */}
       <div className="min-h-0 flex-1 overflow-auto bg-gray-100 p-6">
         <div className="mx-auto w-max pb-8">
           <PreviewContent file={file} zoom={zoom} />
@@ -140,6 +146,11 @@ function FilePreview({ file, zoom, setZoom }: { file: DocFile; zoom: number; set
   );
 }
 
+// PreviewContent: chọn cách xem theo loại file
+// Đọc token từ localStorage
+// Tạo hai URL kèm ?token=: /content (bytes gốc) và /preview (bản server chuẩn bị)
+// Markdown → fetch /content, hiện chữ
+// Chọn theo loại: PDF/Word/PowerPoint → PdfPreview(/preview); ảnh → ImagePreview(/content); Excel → ExcelPreview(/content); loại khác → khung báo không xem được
 // `sources` lets a page outside the workspace (an opened share link) show the same previews from its own URLs.
 export function PreviewContent({ file, zoom, sources }: { file: Pick<DocFile, "id" | "name" | "type">; zoom: number; sources?: { content: string; preview: string } }) {
   const token = sources ? "" : localStorage.getItem("docvault.session") ?? "";
@@ -156,6 +167,8 @@ export function PreviewContent({ file, zoom, sources }: { file: Pick<DocFile, "i
   return <article className="grid place-items-center border border-gray-200 bg-white text-gray-950 shadow-sm" style={{ width: `${520 * (zoom / 100)}px`, minHeight: `${720 * (zoom / 100)}px` }}><div className="flex max-w-72 flex-col items-center gap-3 px-8 text-center"><FileTypeIcon type={file.type} size={48} /><p className="break-all text-sm font-medium">{file.name}</p><p className="text-xs text-gray-400">This format needs server-side conversion before it can be previewed.</p></div></article>;
 }
 
+// ImagePreview: fetch /content, đổi bytes thành blob: URL, đưa vào <img>
+// Đang tải → vòng quay; lỗi → chữ đỏ; rời đi → giải phóng URL
 function ImagePreview({ fileName, source, token, zoom }: { fileName: string; source: string; token: string; zoom: number }) {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -181,6 +194,10 @@ function ImagePreview({ fileName, source, token, zoom }: { fileName: string; sou
   return <img src={imageUrl} alt={fileName} className="border border-gray-200 bg-white shadow-sm" style={{ maxWidth: `${900 * (zoom / 100)}px` }} />;
 }
 
+// PdfPreview: fetch /preview
+// Lỗi → đọc message của server (ví dụ 422) và hiện
+// Được → nhớ có phải HTML không, đổi bytes thành blob: URL
+// Hiện trong <iframe>; là HTML (từ Word) thì sandbox="" chặn mọi script
 function PdfPreview({ fileName, source, style }: { fileName: string; source: string; style: { width: string; height: string } }) {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [isPage, setIsPage] = useState(false);
@@ -206,6 +223,8 @@ function PdfPreview({ fileName, source, style }: { fileName: string; source: str
   return <iframe title={fileName} src={previewUrl} sandbox={isPage ? "" : undefined} className="border border-gray-200 bg-white shadow-sm" style={style} />;
 }
 
+// ExcelPreview: fetch /content, thư viện xlsx đọc bytes ngay trong trình duyệt
+// Mỗi sheet thành mảng dòng (tối đa 300 dòng), hiện thành bảng có tab chọn sheet
 function ExcelPreview({ source, zoom }: { source: string; zoom: number }) {
   const [sheets, setSheets] = useState<Array<{ name: string; rows: unknown[][] }>>([]);
   const [activeSheet, setActiveSheet] = useState(0);

@@ -35,6 +35,7 @@ function findFolder(folders: Folder[], id: string): Folder | undefined {
 function WorkspacePage() {
   const navigate = useNavigate();
   const { logout, user, token } = useAuth();
+  // URL có dạng /workspace/shared/:workspaceId không?
   const sharedMatch = useMatch("/workspace/shared/:workspaceId");
   const [notice, setNotice] = useState<{ message: string; danger: boolean } | null>(null);
   const [sendItemIds, setSendItemIds] = useState<string[]>([]);
@@ -45,6 +46,8 @@ function WorkspacePage() {
   const [syncDetailsFolderId, setSyncDetailsFolderId] = useState<string | null>(null);
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
 
+  // Tạo ownWorkspaceId = workspaceId của user (từ JWT), chưa có user thì chuỗi rỗng
+  // Tạo activeWorkspaceId: URL có shared/:workspaceId thì lấy cái đó, không thì của mình
   const ownWorkspaceId = user?.workspaceId ?? "";
   const activeWorkspaceId = sharedMatch?.params.workspaceId ?? ownWorkspaceId;
 
@@ -54,9 +57,12 @@ function WorkspacePage() {
     window.setTimeout(() => setNotice(null), 3600);
   }, []);
 
+  // useWorkspaceAccess: workspace được chia sẻ cho mình và người đang xem workspace của mình
   const workspaceAccess = useWorkspaceAccess(token);
+  // Tạo fileTree = kết quả hook useFileTree(activeWorkspaceId, token): data, loading và các hàm thao tác
   const fileTree = useFileTree(activeWorkspaceId, token);
   const multiSelect = useMultiSelect();
+  // useTrash: danh sách thùng rác của workspace đang mở
   const trash = useTrash(activeWorkspaceId, token);
   const sharedAccess = workspaceAccess.accessible.find((workspace) => workspace.id === activeWorkspaceId);
 
@@ -132,6 +138,8 @@ function WorkspacePage() {
     return payload.message ?? fallback;
   };
 
+  // leaveWorkspace: DELETE /accessible/:workspaceId
+  // Đang ở workspace đó → về trang Shared; tải lại danh sách
   const leaveWorkspace = async (workspaceId: string) => {
     if (!token) return;
     const response = await apiFetch(`/api/workspaces/accessible/${workspaceId}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
@@ -141,6 +149,8 @@ function WorkspacePage() {
     notify("Left workspace.");
   };
 
+  // changeMemberPermission: đổi sang quyền ngược lại
+  // PATCH /members/:id với { permission }, tải lại, báo
   const changeMemberPermission = async (member: SharedMember) => {
     if (!token) return;
     const nextPermission = member.permission === "view_download" ? "view_only" : "view_download";
@@ -154,6 +164,7 @@ function WorkspacePage() {
     notify(`Permission changed to ${nextPermission === "view_download" ? "View + Download" : "View only"}.`);
   };
 
+  // revokeMemberAccess: DELETE /members/:id, tải lại, báo
   const revokeMemberAccess = async (memberId: string) => {
     if (!token) return;
     const response = await apiFetch(`/api/workspaces/members/${memberId}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });

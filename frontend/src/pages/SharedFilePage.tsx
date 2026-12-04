@@ -17,6 +17,8 @@ function daysLeft(iso: string): string {
 }
 
 // What someone sees after opening a share link: the file (or the files of a folder), without an account when the link is open to anyone.
+// SharedFilePage: token link từ URL, phiên (nếu có) từ AuthContext
+// State: thông tin link, file đang chọn (link thư mục), lỗi, zoom
 function SharedFilePage() {
   const { token: linkToken = "" } = useParams();
   const navigate = useNavigate();
@@ -26,6 +28,8 @@ function SharedFilePage() {
   const [problem, setProblem] = useState<Problem | null>(null);
   const [zoom, setZoom] = useState(100);
 
+  // Chờ AuthContext xong, GET /s/:token kèm phiên
+  // Được → info; lỗi → problem với reason, message, tên chủ
   useEffect(() => {
     if (loading) return;
     void linkRequest<SharedInfo>(`/s/${linkToken}`, session)
@@ -33,6 +37,7 @@ function SharedFilePage() {
       .catch((error: Error & { body?: Partial<Problem> }) => setProblem({ reason: error.body?.reason ?? "missing", message: error.message, ownerName: error.body?.ownerName }));
   }, [linkToken, session, loading]);
 
+  // signIn: nhớ quay lại link này, sang trang đăng nhập
   const signIn = () => { localStorage.setItem(returnToKey, `/s/${linkToken}`); navigate("/login"); };
   const ownerName = info?.ownerName ?? problem?.ownerName;
 
@@ -61,6 +66,7 @@ function SharedFilePage() {
             <FolderView info={info} linkToken={linkToken} session={session} pickedId={pickedId ?? info.files[0]?.id ?? null} onPick={setPickedId} zoom={zoom} setZoom={setZoom} />
           ) : (
             <>
+              {/* Link file: đầu trang (tên, nút tải) và khung xem trước với URL của link */}
               <FileHeader entry={info} canDownload={info.canDownload} expiresAt={info.expiresAt} zoom={zoom} setZoom={setZoom} downloadUrl={sharedFileUrl(linkToken, "content", session, true)} />
               <PreviewArea entry={info} zoom={zoom} sources={{ content: sharedFileUrl(linkToken, "content", session), preview: sharedFileUrl(linkToken, "preview", session) }} />
             </>

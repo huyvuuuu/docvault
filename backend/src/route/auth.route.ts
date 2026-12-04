@@ -1,3 +1,6 @@
+// Tạo authRouter, mỗi dòng: phương thức + đường dẫn → hàm của controller
+// GET /google, GET /google/callback, POST /email/start, POST /email/verify, GET /me
+// Xuất ra cho app.ts gắn vào /api/auth
 import { Router } from "express";
 import { emailStart, emailVerify, googleCallback, googleStart, me } from "../controller/auth.controller";
 

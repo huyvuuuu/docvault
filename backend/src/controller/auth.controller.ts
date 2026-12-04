@@ -1,3 +1,5 @@
+// Lấy kiểu Request/Response, env và các hàm của auth.service
+// Hàm fail(error, response): AuthError → trả đúng mã của nó; lỗi khác → 500
 import type { Request, Response } from "express";
 import { env } from "../config/env";
 import { AuthError, createSession, googleAuthorizationUrl, readSession, sendEmailOtp, signInWithGoogle, verifyEmailOtp } from "../service/auth.service";
@@ -6,6 +8,9 @@ const fail = (error: unknown, response: Response) => {
   if (error instanceof AuthError) response.status(error.statusCode).json({ message: error.message });
   else response.status(500).json({ message: "Authentication failed." });
 };
+// googleStart: chuyển trình duyệt sang trang chọn tài khoản của Google
+// googleCallback: lấy ?code=, không có → 400
+// Đổi code lấy user, ký JWT, chuyển trình duyệt về /auth/callback?token=…
 export function googleStart(request: Request, response: Response): void {
   response.redirect(googleAuthorizationUrl());
 }
@@ -18,6 +23,8 @@ export async function googleCallback(request: Request, response: Response): Prom
     response.redirect(`${env.appUrl}/auth/callback?token=${encodeURIComponent(token)}`);
   } catch (error) { fail(error, response); }
 }
+// webCallback: lấy ?token=, không có → 400
+// Trả một trang HTML nhỏ; script trong đó lưu token vào localStorage rồi chuyển sang /workspace
 export function webCallback(request: Request, response: Response): void {
   const token = typeof request.query.token === "string" ? request.query.token : "";
   if (!token) {
@@ -43,6 +50,9 @@ export function webCallback(request: Request, response: Response): void {
   </body>
 </html>`);
 }
+// emailStart: gọi sendEmailOtp(request.body.email) → xong trả 204 (thành công, không nội dung); lỗi → fail
 export async function emailStart(request: Request, response: Response): Promise<void> { try { await sendEmailOtp(request.body.email); response.status(204).end(); } catch (error) { fail(error, response); } }
+// emailVerify: user = verifyEmailOtp(email, code) → trả JSON { token: createSession(user), user }; lỗi → fail
 export async function emailVerify(request: Request, response: Response): Promise<void> { try { const user = await verifyEmailOtp(request.body.email, request.body.code); response.json({ token: createSession(user), user }); } catch (error) { fail(error, response); } }
+// me: đọc header Authorization, không có "Bearer " → 401; cắt lấy token, readSession giải mã rồi trả JSON
 export function me(request: Request, response: Response): void { try { const header = request.header("authorization"); if (!header?.startsWith("Bearer ")) throw new AuthError(401, "Sign in is required."); response.json(readSession(header.slice(7))); } catch (error) { fail(error, response); } }

@@ -4,6 +4,8 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { apiFetch } from "../lib/api";
 
+// Lấy navigate (chuyển trang), location (có state trang trước gửi), completeLogin
+// Tạo email từ location.state.email, không có thì chữ "your email"
 function VerifyPage() {
   const navigate = useNavigate();
   const location = useLocation();
@@ -27,6 +29,10 @@ function VerifyPage() {
     }
   };
 
+  // Nối 6 ô thành code; chưa đủ 6 số thì dừng
+  // POST /api/auth/email/verify với { email, code }
+  // Không thành công hoặc không có token → ném lỗi
+  // Thành công → completeLogin(token, user) rồi vào /workspace; lỗi → hiện lên màn hình
   const verify = () => {
     const code = digits.join(""); if (code.length !== 6) return;
     setError(null);

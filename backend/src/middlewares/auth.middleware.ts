@@ -1,3 +1,7 @@
+// getAuthenticatedUser(request): ai đang gọi?
+// Lấy token từ header "Bearer …", không có thì từ ?token= trên URL
+// Không có token → 401
+// Có → readSession giải mã JWT, trả AuthUser (không hỏi database)
 import type { Request } from "express";
 import { AuthError, readSession } from "../service/auth.service";
 

@@ -17,6 +17,11 @@ import TeamView from "./pages/workspace/TeamView";
 import JoinTeamPage from "./pages/JoinTeamPage";
 import SharedFilePage from "./pages/SharedFilePage";
 
+// AuthProvider bọc ngoài cùng: trang nào cũng biết ai đang đăng nhập
+// BrowserRouter đọc URL, Routes chọn Route khớp
+// /, /login, /verify, /auth/callback… mỗi URL một trang
+// /workspace và các route con nằm trong ProtectedWorkspace
+// URL lạ → chuyển về /workspace hoặc /
 function App() {
   return (
     <AuthProvider>
@@ -49,9 +54,14 @@ function App() {
   );
 }
 
+// ProtectedWorkspace: đang loading → không hiện gì; có user → WorkspacePage; không → /login
+// LandingRoute: đã đăng nhập → /workspace; chưa → trang giới thiệu
 function ProtectedWorkspace() { const { user, loading } = useAuth(); if (loading) return null; return user ? <WorkspacePage /> : <Navigate to="/login" replace />; }
 // Signed-in people skip the landing page.
 function LandingRoute() { const { user, loading } = useAuth(); if (loading) return null; return user ? <Navigate to="/workspace" replace /> : <LandingPage />; }
+// GoogleCallback: đọc ?token= trên URL
+// Không có token → hiện lỗi, 1,2 giây sau về /login
+// Có → completeLogin(token) → xong vào /workspace; lỗi → hiện lỗi rồi về /login
 function GoogleCallback() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
