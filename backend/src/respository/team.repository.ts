@@ -65,6 +65,13 @@ const searchFiles = db.prepare(`
   SELECT id FROM team_files
   WHERE team_id = ? AND (name ILIKE ? ESCAPE '\' OR content_text ILIKE ? ESCAPE '\')
 `);
+// Như trên nhưng kèm đoạn chữ quanh từ khóa; khớp ở tên file thì lấy đoạn đầu
+const searchFileSnippets = db.prepare(`
+  SELECT name, coalesce(substring(content_text FROM greatest(1, position(lower(?) IN lower(content_text)) - 60) FOR 200), '') AS snippet
+  FROM team_files
+  WHERE team_id = ? AND (name ILIKE ? ESCAPE '\' OR content_text ILIKE ? ESCAPE '\')
+  ORDER BY created_at DESC
+`);
 const deleteFileStatement = db.prepare("DELETE FROM team_files WHERE id = ?");
 
 const eventColumns = `e.*, f.name AS file_name, a.name AS assignee_name, c.name AS created_by_name`;
@@ -115,9 +122,14 @@ export async function createTeamFile(input: {
   await insertFile.run({ id, ...input });
   return id;
 }
+const containsPattern = (query: string) => `%${query.replace(/[\\%_]/g, (char) => "\\" + char)}%`;
 export async function searchTeamFileIds(teamId: string, query: string): Promise<string[]> {
-  const pattern = `%${query.replace(/[\\%_]/g, (char) => "\\" + char)}%`;
+  const pattern = containsPattern(query);
   return (await searchFiles.all<{ id: string }>(teamId, pattern, pattern)).map((row) => row.id);
+}
+export async function searchTeamFileSnippets(teamId: string, query: string) {
+  const pattern = containsPattern(query);
+  return searchFileSnippets.all<{ name: string; snippet: string }>(query, teamId, pattern, pattern);
 }
 export async function deleteTeamFile(fileId: string): Promise<void> { await deleteFileStatement.run(fileId); }
 
