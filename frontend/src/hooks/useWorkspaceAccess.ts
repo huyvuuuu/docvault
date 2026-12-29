@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "../lib/api";
 
-export type AccessibleWorkspace = { id: string; name: string; owner_name: string; owner_code: string; permission: "view_only" | "view_download" };
-export type SharedMember = { id: string; name: string; user_code: string; permission: "view_only" | "view_download" };
+export type Permission = "view_only" | "view_download";
+export type AccessibleWorkspace = { id: string; name: string; owner_id: string; owner_name: string; owner_code: string; permission: Permission; joined_at: string; last_file_name: string | null; last_file_at: string | null };
+export type SharedMember = { id: string; user_id: string; name: string; user_code: string; permission: Permission; joined_at: string };
 
 // useWorkspaceAccess: hai danh sách accessible và members
 export function useWorkspaceAccess(token: string | null) {

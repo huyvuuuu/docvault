@@ -105,8 +105,8 @@ export async function extractTextFromBuffer(name: string, buffer: Buffer): Promi
   return "";
 }
 
-// extractDocumentText: đọc file trên ổ đĩa (dùng cho AI, không thuộc luồng này)
-// For a file that is on this machine's disk, such as an attachment of the AI chat.
+// extractDocumentText: đọc file trên ổ đĩa (dùng cho file của nhóm)
+// For a file that is on this machine's disk, such as a file just added to a team.
 export async function extractDocumentText(name: string, filePath: string): Promise<string> {
   return extractTextFromBuffer(name, fs.readFileSync(filePath));
 }

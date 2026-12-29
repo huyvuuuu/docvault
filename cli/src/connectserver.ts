@@ -1,0 +1,88 @@
+import { hostname } from "node:os";
+import WebSocket from "ws";
+import { activeFolders, RequestError } from "./access.js";
+import { readConfig } from "./machine.js";
+import { answer, dropUploads } from "./requests.js";
+
+// 1. Địa chỉ của server, đặt biến STARGATE_SERVER nếu muốn gọi server khác
+const serverUrl = process.env.STARGATE_SERVER ?? "wss://stargate-cle5.onrender.com/remote";
+
+// 2. Server hỏi thăm mỗi 30 giây, im lâu hơn mức này là coi như đã mất kết nối
+const silenceLimit = 75_000;
+
+export async function connectserver() {
+  const { code } = await readConfig();
+  let wait = 1000;
+
+  // 3. Mất kết nối thì nối lại, mỗi lần hỏng thì chờ lâu hơn, nhiều nhất 30 giây
+  for (;;) {
+    const result = await connectOnce(() => { wait = 1000; });
+    await dropUploads();
+    if (result.stop) {
+      console.log(result.message);
+      return;
+    }
+    console.log(`${result.message} Thử lại sau ${wait / 1000} giây.`);
+    await new Promise((done) => setTimeout(done, wait));
+    wait = Math.min(wait * 2, 30_000);
+  }
+
+  // 4. Một lần kết nối, xong khi kết nối đóng
+  async function connectOnce(onWelcome: () => void) {
+    const config = await readConfig();
+    return new Promise<{ stop: boolean; message: string }>((done) => {
+      const ws = new WebSocket(serverUrl, { maxPayload: 4 * 1024 * 1024, handshakeTimeout: 60_000 });
+      let problem = "Đã ngắt kết nối.";
+      let lastHeard = Date.now();
+      const timer = setInterval(() => {
+        if (Date.now() - lastHeard > silenceLimit) ws.terminate();
+        void dropUploads(2 * 60_000);
+      }, 15_000);
+
+      // 5. Nối xong thì giới thiệu máy này
+      ws.on("open", () => {
+        lastHeard = Date.now();
+        ws.send(JSON.stringify({ type: "hello", code, secret: config.secret, name: hostname() }));
+      });
+      ws.on("ping", () => { lastHeard = Date.now(); });
+
+      // 6. Nhận tin từ server: lời chào, hoặc yêu cầu của người đang xem
+      ws.on("message", async (data) => {
+        lastHeard = Date.now();
+        const message = JSON.parse(data.toString());
+        if (message.type === "welcome") {
+          onWelcome();
+          console.log(`Đã kết nối. Mã máy: ${code}`);
+          console.log(`Đang chia sẻ ${activeFolders(await readConfig()).length} thư mục hoặc file. Nhấn Ctrl+C để dừng.`);
+        }
+        if (message.type === "request") {
+          const response = await answer(message).then(
+            (result) => ({ ok: true, data: result }),
+            (error) => ({ ok: false, ...describeError(error) }),
+          );
+          if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "response", id: message.id, ...response }));
+        }
+      });
+
+      ws.on("error", (error: NodeJS.ErrnoException) => { problem = `Lỗi kết nối tới server: ${error.message || error.code}.`; });
+      ws.on("close", (closeCode, reason) => {
+        clearInterval(timer);
+        // 7. Server từ chối, hoặc máy này vừa nối ở cửa sổ khác thì không nối lại nữa
+        if (closeCode === 1008) done({ stop: true, message: `Server từ chối: ${reason.toString()}` });
+        else if (closeCode === 1000 && reason.toString() === "Replaced") done({ stop: true, message: "Stargate đã được mở ở một cửa sổ khác." });
+        else done({ stop: false, message: problem });
+      });
+    });
+  }
+}
+
+// 8. Đổi lỗi thành lời cho người xem, lỗi lạ thì không để lộ chi tiết của máy
+function describeError(error: unknown) {
+  if (error instanceof RequestError) return { status: error.status, message: error.message, reason: error.reason };
+  const code = (error as NodeJS.ErrnoException).code;
+  if (code === "ENOENT") return { status: 404, message: "This item is no longer there." };
+  if (code === "EACCES" || code === "EPERM" || code === "EBUSY") return { status: 403, message: "The other computer did not allow this." };
+  if (code === "ENOSPC") return { status: 507, message: "The other computer has no space left." };
+  console.log("Lỗi khi trả lời yêu cầu:", error);
+  return { status: 500, message: "The other computer could not do this." };
+}

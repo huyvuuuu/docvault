@@ -9,9 +9,13 @@ import WorkspacePage from "./pages/WorkspacePage";
 import AssistantView from "./pages/workspace/AssistantView";
 import FilesView from "./pages/workspace/FilesView";
 import InboxView from "./pages/workspace/InboxView";
+import RemoteView from "./pages/workspace/RemoteView";
 import SearchView from "./pages/workspace/SearchView";
 import SentView from "./pages/workspace/SentView";
-import SharedView from "./pages/workspace/SharedView";
+import PeopleView, { PeopleEmpty } from "./pages/workspace/PeopleView";
+import { JoinTeamForm, NewTeamForm, OpenWorkspaceForm } from "./pages/workspace/PeopleForms";
+import PersonView from "./pages/workspace/PersonView";
+import RequestsView from "./pages/workspace/RequestsView";
 import TrashView from "./pages/workspace/TrashView";
 import TeamView from "./pages/workspace/TeamView";
 import JoinTeamPage from "./pages/JoinTeamPage";
@@ -36,15 +40,23 @@ function App() {
           <Route path="/workspace" element={<ProtectedWorkspace />}>
             <Route index element={<FilesView />} />
             <Route path="search" element={<SearchView />} />
-            <Route path="shared" element={<SharedView />} />
-            <Route path="shared/:workspaceId" element={<FilesView shared />} />
+            {/* Người và nhóm: các trang này đều có danh sách bên trái */}
+            <Route element={<PeopleView />}>
+              <Route path="people" element={<PeopleEmpty />} />
+              <Route path="people/requests" element={<RequestsView />} />
+              <Route path="people/new-team" element={<NewTeamForm />} />
+              <Route path="people/join" element={<JoinTeamForm />} />
+              <Route path="people/open" element={<OpenWorkspaceForm />} />
+              <Route path="people/:userCode" element={<PersonView />} />
+              <Route path="shared/:workspaceId" element={<FilesView shared />} />
+              <Route path="teams/:teamId/*" element={<TeamView />} />
+            </Route>
+            <Route path="shared" element={<Navigate to="/workspace/people" replace />} />
             <Route path="inbox" element={<InboxView />} />
             <Route path="sent" element={<SentView />} />
             <Route path="trash" element={<TrashView />} />
             <Route path="assistant" element={<AssistantView />} />
-            <Route path="teams/:teamId" element={<TeamView tab="calendar" />} />
-            <Route path="teams/:teamId/archive" element={<TeamView tab="archive" />} />
-            <Route path="teams/:teamId/members" element={<TeamView tab="members" />} />
+            <Route path="remote" element={<RemoteView />} />
             <Route path="*" element={<Navigate to="/workspace" replace />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
@@ -66,12 +78,11 @@ function GoogleCallback() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { completeLogin } = useAuth();
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => (params.get("token") ? "" : "Missing Google sign-in token."));
 
   useEffect(() => {
     const token = params.get("token");
     if (!token) {
-      setError("Missing Google sign-in token.");
       window.setTimeout(() => navigate("/login", { replace: true }), 1200);
       return;
     }

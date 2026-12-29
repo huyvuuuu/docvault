@@ -13,10 +13,11 @@ import authRouter from "./route/auth.route";
 import { webCallback } from "./controller/auth.controller";
 import workspaceRouter from "./route/workspace.route";
 import transferRouter from "./route/transfer.route";
-import aiRouter from "./route/ai.route";
 import syncRouter from "./route/sync.route";
 import teamRouter from "./route/team.route";
 import fileLinkRouter from "./route/file-link.route";
+import remoteRouter from "./route/remote.route";
+import aiRouter from "./route/ai.route";
 
 // Tạo app Express; tin proxy của Render để biết IP thật
 // Gắn lần lượt: cors (site nào được gọi API) → helmet (header bảo mật) → compression (nén) → express.json (đọc body JSON, tối đa 1MB)
@@ -33,15 +34,24 @@ app.use(compression());
 app.use(express.json({ limit: "1mb" }));
 
 // Tạo apiLimiter: 600 request/phút/IP, áp cho mọi /api
-// Tạo emailLimiter: 10 lần/10 phút/IP, áp cho /api/auth/email và việc vào nhóm bằng link
+// Tạo emailLimiter: 10 lần/10 phút/IP, áp cho /api/auth/email ; joinLimiter và lookupLimiter chống dò mã nhóm và mã người dùng
 const tooMany = { message: "Too many requests. Please wait a moment and try again." };
 const apiLimiter = rateLimit({ windowMs: 60_000, limit: 600, standardHeaders: "draft-7", legacyHeaders: false, message: tooMany });
 // Sending a verification email and guessing codes are the abusable calls.
 const emailLimiter = rateLimit({ windowMs: 10 * 60_000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: tooMany });
 app.use("/api", apiLimiter);
 app.use("/api/auth/email", emailLimiter);
-// Joining by link can create guest accounts, so it gets the same tight limit.
-app.post("/api/teams/join/:token", emailLimiter);
+// Guessing team codes or user codes must stay slow. Each has its own count so one does not use up the other.
+const joinLimiter = rateLimit({ windowMs: 10 * 60_000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: tooMany });
+const lookupLimiter = rateLimit({ windowMs: 10 * 60_000, limit: 30, standardHeaders: "draft-7", legacyHeaders: false, message: tooMany });
+app.post("/api/teams/join", joinLimiter);
+app.get("/api/teams/people", lookupLimiter);
+// Guessing computer codes and their passwords must stay slow too.
+const remoteLimiter = rateLimit({ windowMs: 10 * 60_000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false, message: tooMany });
+app.post("/api/remote/connect", remoteLimiter);
+// Mỗi câu hỏi AI đều tốn tiền OpenAI, nên giới hạn 20 câu mỗi phút
+const chatLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: "draft-7", legacyHeaders: false, message: tooMany });
+app.post("/api/ai/chat", chatLimiter);
 
 // /api/health để kiểm tra server; /auth/callback nhận token sau khi đăng nhập Google
 app.get("/api/health", (_request, response) => {
@@ -52,10 +62,11 @@ app.get("/auth/callback", webCallback);
 
 // Gắn router theo tiền tố đường dẫn; nhiều router cùng /api/workspaces thì Express thử lần lượt từ trên xuống
 app.use("/api/auth", authRouter);
-app.use("/api/ai", aiRouter);
 app.use("/api/sync", syncRouter);
+app.use("/api/ai", aiRouter);
 app.use("/api/teams", teamRouter);
 app.use("/api/links", fileLinkRouter);
+app.use("/api/remote", remoteRouter);
 app.use("/api/workspaces", workspaceRouter);
 app.use("/api/workspaces", transferRouter);
 

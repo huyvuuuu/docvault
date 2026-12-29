@@ -1,6 +1,5 @@
-import { NavLink } from "react-router-dom";
+import { NavLink, useLocation } from "react-router-dom";
 import Logo from "../common/Logo";
-import { teamColor, type TeamSummary } from "../../lib/teamApi";
 
 type SidebarProps = {
   compact: boolean;
@@ -10,21 +9,23 @@ type SidebarProps = {
   user: { name: string; userCode: string };
   inboxCount: number;
   incomingRequestCount: number;
-  teams: TeamSummary[];
-  onCreateTeam: () => void;
 };
 
-type NavItem = { to: string; label: string; icon: string; end?: boolean; badge?: number };
+type NavItem = { to: string; label: string; icon: string; end?: boolean; badge?: number; active?: boolean };
 
-function Sidebar({ compact, onExpand, onCollapse, onLogout, user, inboxCount, incomingRequestCount, teams, onCreateTeam }: SidebarProps) {
+function Sidebar({ compact, onExpand, onCollapse, onLogout, user, inboxCount, incomingRequestCount }: SidebarProps) {
+  const { pathname } = useLocation();
+  // Đang xem workspace của người khác hoặc một nhóm thì mục này vẫn sáng
+  const inPeople = /^\/workspace\/(people|shared|teams)(\/|$)/.test(pathname);
   const items: NavItem[] = [
     { to: "/workspace", label: "My files", icon: "ti-folder", end: true },
     { to: "/workspace/search", label: "Search", icon: "ti-search" },
-    { to: "/workspace/shared", label: "Shared with me", icon: "ti-users", badge: incomingRequestCount },
+    { to: "/workspace/people", label: "People & teams", icon: "ti-users", badge: incomingRequestCount, active: inPeople },
     { to: "/workspace/inbox", label: "Inbox", icon: "ti-inbox", badge: inboxCount },
     { to: "/workspace/sent", label: "Sent", icon: "ti-send" },
     { to: "/workspace/trash", label: "Trash", icon: "ti-trash" },
     { to: "/workspace/assistant", label: "AI Assistant", icon: "ti-sparkles" },
+    { to: "/workspace/remote", label: "Remote access", icon: "ti-device-desktop" },
   ];
 
   return (
@@ -53,7 +54,7 @@ function Sidebar({ compact, onExpand, onCollapse, onLogout, user, inboxCount, in
             end={item.end}
             title={compact ? item.label : undefined}
             className={({ isActive }) =>
-              `relative flex h-9.5 items-center gap-2.5 rounded-[10px] text-sm ${compact ? "w-10 justify-center" : "px-3"} ${isActive ? "bg-[#e9e7e0] font-semibold text-gray-950" : "text-gray-600 hover:bg-gray-200/60"}`
+              `relative flex h-9.5 items-center gap-2.5 rounded-[10px] text-sm ${compact ? "w-10 justify-center" : "px-3"} ${isActive || item.active ? "bg-[#e9e7e0] font-semibold text-gray-950" : "text-gray-600 hover:bg-gray-200/60"}`
             }
           >
             <i className={`ti ${item.icon} text-lg`} />
@@ -68,34 +69,6 @@ function Sidebar({ compact, onExpand, onCollapse, onLogout, user, inboxCount, in
           </NavLink>
         ))}
       </nav>
-
-      <div className={`mt-4 flex min-h-0 flex-col gap-0.5 ${compact ? "items-center" : ""}`}>
-        {compact ? <div className="mx-auto mb-1 h-px w-8 bg-gray-200" /> : <p className="mx-3 mb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-gray-600">Teams</p>}
-        <div className={`flex min-h-0 flex-col gap-0.5 overflow-y-auto ${compact ? "items-center" : ""}`}>
-          {teams.map((team, index) => (
-            <NavLink
-              key={team.id}
-              to={`/workspace/teams/${team.id}`}
-              title={compact ? team.name : undefined}
-              className={({ isActive }) =>
-                `flex h-9.5 shrink-0 items-center gap-2.5 rounded-[10px] text-sm ${compact ? "w-10 justify-center" : "px-3"} ${isActive ? "bg-[#e9e7e0] font-semibold text-gray-950" : "text-gray-700 hover:bg-gray-200/60"}`
-              }
-            >
-              <span className={`grid h-5.5 w-5.5 shrink-0 place-items-center rounded-md text-[11px] font-bold ${teamColor(index)}`}>{team.name[0]?.toUpperCase()}</span>
-              {compact ? null : <span className="flex-1 truncate">{team.name}</span>}
-            </NavLink>
-          ))}
-        </div>
-        <button
-          type="button"
-          onClick={onCreateTeam}
-          title={compact ? "New team" : undefined}
-          aria-label="New team"
-          className={`flex h-9.5 shrink-0 items-center rounded-[10px] text-sm text-blue-600 hover:bg-gray-200/60 hover:text-blue-700 ${compact ? "w-10 justify-center" : "px-3"}`}
-        >
-          {compact ? <i className="ti ti-plus text-lg" /> : "+ New team"}
-        </button>
-      </div>
 
       <div className={`mt-auto flex items-center gap-2.5 border-t border-gray-200 pt-3 ${compact ? "flex-col" : "px-1.5"}`}>
         <div className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-gray-900 text-[13px] font-semibold text-white" title={`${user.name} - ${user.userCode}`}>

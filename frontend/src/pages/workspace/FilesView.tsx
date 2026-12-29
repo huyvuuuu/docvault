@@ -6,8 +6,23 @@ import { defaultExplorerFilters } from "../../lib/fileFilters";
 import EmptyVault from "../../components/file-tree/EmptyVault";
 import FileTree from "../../components/file-tree/FileTree";
 import PreviewPanel from "../../components/preview/PreviewPanel";
+import type { AccessibleWorkspace } from "../../hooks/useWorkspaceAccess";
+import { avatarClass } from "../../lib/teamApi";
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
+
+// Đầu trang khi xem workspace của người khác
+function SharedHeader({ access }: { access: AccessibleWorkspace }) {
+  return (
+    <header className="flex shrink-0 items-center gap-3 border-b border-gray-200 px-5 py-3">
+      <span aria-hidden="true" className={`grid h-10.5 w-10.5 shrink-0 place-items-center rounded-full text-base font-semibold ${avatarClass(access.owner_id)}`}>{access.owner_name[0]?.toUpperCase()}</span>
+      <div className="min-w-0 flex-1">
+        <h1 className="truncate text-[17px] font-semibold text-gray-950">{access.owner_name}</h1>
+        <p className="truncate text-[13px] text-gray-600">Their workspace · {access.permission === "view_download" ? "View and download" : "View only"}</p>
+      </div>
+    </header>
+  );
+}
 
 // The file tree and preview of a workspace: the user's own, or (shared) one that somebody gave access to.
 function FilesView({ shared = false }: { shared?: boolean }) {
@@ -49,7 +64,7 @@ function FilesView({ shared = false }: { shared?: boolean }) {
       <div className="grid flex-1 place-items-center p-8 text-center">
         <div>
           <p className="text-sm text-gray-500">Loading this workspace… If it stays empty, you no longer have access to it.</p>
-          <Link to="/workspace/shared" className="mt-3 inline-block text-sm font-medium text-blue-600 hover:underline">Back to Shared with me</Link>
+          <Link to="/workspace/people" className="mt-3 inline-block text-sm font-medium text-blue-600 hover:underline">Back to people &amp; teams</Link>
         </div>
       </div>
     );
@@ -69,14 +84,10 @@ function FilesView({ shared = false }: { shared?: boolean }) {
 
   if (shared && sharedAccess && !fileTree.loading && fileTree.data.folders.length === 0 && fileTree.data.rootFiles.length === 0) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col bg-[#f6f5f2]">
-        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-gray-200 bg-[#f6f5f2] px-5 py-2.5 text-xs">
-          <Link to="/workspace/shared" className="flex items-center gap-1 text-gray-500 hover:text-gray-900"><i className="ti ti-chevron-left text-sm" />Shared with me</Link>
-          <span className="text-[13px] font-semibold text-gray-900">{sharedAccess.owner_name}’s workspace</span>
-          <span className="text-gray-400">{sharedAccess.owner_code}</span>
-        </div>
-        <div className="grid flex-1 place-items-center bg-[#f6f5f2] p-8 text-center">
-          <p className="text-sm text-gray-400">{fileTree.error ?? "Nothing is shared with you yet"}</p>
+      <div className="flex min-h-0 flex-1 flex-col">
+        <SharedHeader access={sharedAccess} />
+        <div className="grid flex-1 place-items-center p-8 text-center">
+          <p className="text-sm text-gray-600">{fileTree.error ?? "Nothing is shared with you yet"}</p>
         </div>
       </div>
     );
@@ -85,14 +96,7 @@ function FilesView({ shared = false }: { shared?: boolean }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {sharedAccess ? (
-        <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-gray-200 bg-[#f6f5f2] px-5 py-2.5 text-xs">
-          <Link to="/workspace/shared" className="flex items-center gap-1 text-gray-500 hover:text-gray-900"><i className="ti ti-chevron-left text-sm" />Shared with me</Link>
-          <span className="grid h-7 w-7 place-items-center rounded-full bg-pink-100 text-[11px] font-semibold text-pink-700">{sharedAccess.owner_name[0]?.toUpperCase()}</span>
-          <span className="text-[13px] font-semibold text-gray-900">{sharedAccess.owner_name}’s workspace</span>
-          <span className="text-gray-400">{sharedAccess.owner_code}</span>
-          <span className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${sharedAccess.permission === "view_download" ? "bg-green-100 text-green-700" : "bg-gray-200 text-gray-600"}`}>{sharedAccess.permission === "view_download" ? "View & download" : "View only"}</span>
-          <span className="text-gray-500">Read-only. You only see what {sharedAccess.owner_name} chose to share with you.</span>
-        </div>
+        <SharedHeader access={sharedAccess} />
       ) : null}
       {syncProblems.map((link) => (
         <div key={link.id} className={`flex shrink-0 items-center gap-2.5 border-b px-5 py-2 text-xs ${link.status === "error" ? "border-red-200 bg-red-50 text-red-800" : "border-blue-100 bg-blue-50 text-blue-800"}`}>
@@ -178,7 +182,7 @@ function FilesView({ shared = false }: { shared?: boolean }) {
             <button type="button" onMouseDown={startResize} className="group relative z-10 flex w-px shrink-0 cursor-col-resize items-center justify-center bg-transparent hover:bg-blue-100" aria-label="Resize file tree" title="Resize file tree">
               <span className="absolute left-1/2 grid h-8 w-4 -translate-x-1/2 place-items-center rounded-full border border-blue-200 bg-white text-blue-500 opacity-0 shadow-sm transition group-hover:opacity-100"><i className="ti ti-arrows-horizontal text-xs" /></span>
             </button>
-            <div className="min-w-[360px] flex-1">
+            <div className="min-w-90 flex-1">
               <PreviewPanel
                 file={fileTree.selectedFile}
                 onClose={fileTree.closePreview}

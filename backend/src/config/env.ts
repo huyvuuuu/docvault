@@ -22,4 +22,5 @@ export const env = {
   appUrl: required("APP_URL"),
   jwtSecret: required("JWT_SECRET"),
   databaseUrl: required("DATABASE_URL"),
+  openaiApiKey: required("OPENAI_KEY")
 };

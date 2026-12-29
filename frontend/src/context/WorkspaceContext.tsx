@@ -3,10 +3,11 @@ import type { useFileTree } from "../hooks/useFileTree";
 import type { useLocalSync } from "../hooks/useLocalSync";
 import type { useMultiSelect } from "../hooks/useMultiSelect";
 import type { useTrash } from "../hooks/useTrash";
-import type { AccessibleWorkspace, SharedMember, useWorkspaceAccess } from "../hooks/useWorkspaceAccess";
+import type { AccessibleWorkspace, Permission, useWorkspaceAccess } from "../hooks/useWorkspaceAccess";
 import type { User } from "../types/user";
 import type { ShareTarget } from "../lib/shareLink";
 import type { TeamSummary } from "../lib/teamApi";
+import type { PersonEntry } from "../lib/people";
 
 export type WorkspaceContextValue = {
   token: string | null;
@@ -27,11 +28,12 @@ export type WorkspaceContextValue = {
   notify: (message: string, danger?: boolean) => void;
   openSend: (itemIds: string[]) => void;
   openShare: (item: ShareTarget) => void;
-  /** Teams the user is in, in sidebar order. */
+  /** Teams the user is in. */
   teams: TeamSummary[];
   openSyncDetails: (folderId: string) => void;
   leaveWorkspace: (workspaceId: string) => Promise<void>;
-  changeMemberPermission: (member: SharedMember) => Promise<void>;
+  /** What this person may do in the user's own workspace; gives them access when they have none yet. */
+  setPersonPermission: (person: PersonEntry, permission: Permission) => Promise<void>;
   revokeMemberAccess: (memberId: string) => Promise<void>;
 };
 

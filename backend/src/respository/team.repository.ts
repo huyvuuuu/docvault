@@ -1,8 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { db } from "../db/database";
 
-export type TeamRecord = { id: string; name: string; owner_id: string; invite_token: string; invite_enabled: boolean; created_at: string };
-export type TeamSummaryRecord = { id: string; name: string; role: "owner" | "member"; member_count: number };
+export type TeamRecord = { id: string; name: string; owner_id: string; join_code: string | null; created_at: string };
+export type TeamSummaryRecord = { id: string; name: string; role: "owner" | "member"; member_count: number; created_at: string;
+  last_file_name: string | null; last_file_by: string | null; last_file_by_name: string | null; last_file_at: string | null;
+  last_member_id: string | null; last_member_name: string | null; last_member_at: string | null;
+};
+export type PersonRecord = { id: string; name: string; user_code: string };
 export type TeamMemberRecord = { user_id: string; name: string; user_code: string; role: "owner" | "member"; joined_at: string };
 export type TeamFileRecord = {
   id: string; team_id: string; collection: string | null; name: string; file_type: string; mime_type: string | null;
@@ -14,14 +18,25 @@ export type TeamEventRecord = {
   due_time: string | null; done: boolean; created_by: string | null; created_by_name: string | null; created_at: string;
 };
 
-const insertTeam = db.prepare("INSERT INTO teams (id, name, owner_id, invite_token) VALUES (@id, @name, @ownerId, @inviteToken)");
+const insertTeam = db.prepare("INSERT INTO teams (id, name, owner_id, invite_token, join_code) VALUES (@id, @name, @ownerId, @inviteToken, @joinCode)");
 const insertMember = db.prepare("INSERT INTO team_members (team_id, user_id, role) VALUES (?, ?, ?) ON CONFLICT DO NOTHING");
 const selectTeam = db.prepare("SELECT * FROM teams WHERE id = ?");
-const selectTeamByInvite = db.prepare("SELECT * FROM teams WHERE invite_token = ?");
+const selectTeamByCode = db.prepare("SELECT * FROM teams WHERE join_code = ?");
 const selectRole = db.prepare("SELECT role FROM team_members WHERE team_id = ? AND user_id = ?");
+// Mỗi nhóm kèm file thêm gần nhất và người vào gần nhất, để hiện dòng việc mới nhất
 const selectTeamsForUser = db.prepare(`
-  SELECT t.id, t.name, m.role, (SELECT count(*)::int FROM team_members x WHERE x.team_id = t.id) AS member_count
+  SELECT t.id, t.name, t.created_at, m.role, (SELECT count(*)::int FROM team_members x WHERE x.team_id = t.id) AS member_count,
+    lf.name AS last_file_name, lf.added_by AS last_file_by, lf.by_name AS last_file_by_name, lf.created_at AS last_file_at,
+    lm.user_id AS last_member_id, lm.name AS last_member_name, lm.joined_at AS last_member_at
   FROM team_members m JOIN teams t ON t.id = m.team_id
+  LEFT JOIN LATERAL (
+    SELECT f.name, f.added_by, u.name AS by_name, f.created_at FROM team_files f LEFT JOIN users u ON u.id = f.added_by
+    WHERE f.team_id = t.id ORDER BY f.created_at DESC LIMIT 1
+  ) lf ON TRUE
+  LEFT JOIN LATERAL (
+    SELECT x.user_id, u.name, x.joined_at FROM team_members x JOIN users u ON u.id = x.user_id
+    WHERE x.team_id = t.id AND x.role = 'member' ORDER BY x.joined_at DESC LIMIT 1
+  ) lm ON TRUE
   WHERE m.user_id = ?
   ORDER BY t.created_at, t.id
 `);
@@ -32,8 +47,10 @@ const selectMembers = db.prepare(`
   ORDER BY (m.role = 'owner') DESC, m.joined_at, u.name
 `);
 const deleteMemberStatement = db.prepare("DELETE FROM team_members WHERE team_id = ? AND user_id = ?");
-const updateInvite = db.prepare("UPDATE teams SET invite_token = ? WHERE id = ?");
-const updateInviteEnabled = db.prepare("UPDATE teams SET invite_enabled = ? WHERE id = ?");
+const updateJoinCode = db.prepare("UPDATE teams SET join_code = ? WHERE id = ?");
+const fillJoinCode = db.prepare("UPDATE teams SET join_code = ? WHERE id = ? AND join_code IS NULL");
+const selectPersonByCode = db.prepare("SELECT id, name, user_code FROM users WHERE user_code = ?");
+const selectPersonById = db.prepare("SELECT id, name, user_code FROM users WHERE id = ?");
 const updateName = db.prepare("UPDATE teams SET name = ? WHERE id = ?");
 
 const fileColumns = "f.id, f.team_id, f.collection, f.name, f.file_type, f.mime_type, f.size_bytes, f.storage_path, f.added_by, f.created_at, u.name AS added_by_name";
@@ -64,16 +81,19 @@ const insertEvent = db.prepare(`
 const updateEventDone = db.prepare("UPDATE team_events SET done = ? WHERE id = ?");
 const deleteEventStatement = db.prepare("DELETE FROM team_events WHERE id = ?");
 
-export async function createTeam(name: string, ownerId: string, inviteToken: string): Promise<string> {
+// inviteToken: cột cũ của link mời vẫn bắt buộc có giá trị, không còn dùng để vào nhóm
+export async function createTeam(name: string, ownerId: string, inviteToken: string, joinCode: string): Promise<string> {
   const id = randomUUID();
   await db.transaction(async () => {
-    await insertTeam.run({ id, name, ownerId, inviteToken });
+    await insertTeam.run({ id, name, ownerId, inviteToken, joinCode });
     await insertMember.run(id, ownerId, "owner");
   });
   return id;
 }
 export const findTeam = (teamId: string) => selectTeam.get<TeamRecord>(teamId);
-export const findTeamByInvite = (token: string) => selectTeamByInvite.get<TeamRecord>(token);
+export const findTeamByCode = (code: string) => selectTeamByCode.get<TeamRecord>(code);
+export const findPersonByCode = (userCode: string) => selectPersonByCode.get<PersonRecord>(userCode);
+export const findPersonById = (userId: string) => selectPersonById.get<PersonRecord>(userId);
 export async function findRole(teamId: string, userId: string): Promise<"owner" | "member" | null> {
   return (await selectRole.get<{ role: "owner" | "member" }>(teamId, userId))?.role ?? null;
 }
@@ -81,8 +101,8 @@ export const listTeamsForUser = (userId: string) => selectTeamsForUser.all<TeamS
 export const listMembers = (teamId: string) => selectMembers.all<TeamMemberRecord>(teamId);
 export async function addMember(teamId: string, userId: string): Promise<void> { await insertMember.run(teamId, userId, "member"); }
 export async function removeMember(teamId: string, userId: string): Promise<void> { await deleteMemberStatement.run(teamId, userId); }
-export async function setInviteToken(teamId: string, token: string): Promise<void> { await updateInvite.run(token, teamId); }
-export async function setInviteEnabled(teamId: string, enabled: boolean): Promise<void> { await updateInviteEnabled.run(enabled, teamId); }
+export async function setJoinCode(teamId: string, code: string): Promise<void> { await updateJoinCode.run(code, teamId); }
+export async function setJoinCodeIfMissing(teamId: string, code: string): Promise<void> { await fillJoinCode.run(code, teamId); }
 export async function renameTeam(teamId: string, name: string): Promise<void> { await updateName.run(name, teamId); }
 
 export const listTeamFiles = (teamId: string) => selectFiles.all<TeamFileRecord>(teamId);

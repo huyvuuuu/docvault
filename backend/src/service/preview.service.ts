@@ -22,6 +22,16 @@ const page = (body: string) => `<!doctype html><html><head><meta charset="utf-8"
 img{max-width:100%;height:auto}table{border-collapse:collapse;margin:12px 0}td,th{border:1px solid #d6d3ca;padding:4px 8px;vertical-align:top}
 h1,h2,h3{line-height:1.3}p{margin:0 0 10px}a{color:#2563eb}</style></head><body>${body}</body></html>`;
 
+// wordPage: đổi file Word thành trang web để xem, dùng cho cả file trên máy người khác
+export async function wordPage(buffer: Buffer): Promise<string> {
+  try {
+    const result = await mammoth.convertToHtml({ buffer });
+    return page(result.value || "<p><em>This document is empty.</em></p>");
+  } catch {
+    throw new PreviewError("This Word document could not be read for a preview. Download it to open it.");
+  }
+}
+
 // getPreview: lấy đuôi file
 // PDF → stream nguyên file từ kho; không còn file → PreviewError
 // What the preview panel shows for a file: the PDF itself, or a web page made from a Word document.
@@ -49,12 +59,7 @@ export async function getPreview(file: FileRecord): Promise<Preview> {
       if (error instanceof StorageNotFoundError) throw new PreviewError("File content is no longer available.");
       throw error;
     }
-    try {
-      const result = await mammoth.convertToHtml({ buffer });
-      return { kind: "html", html: page(result.value || "<p><em>This document is empty.</em></p>") };
-    } catch {
-      throw new PreviewError("This Word document could not be read for a preview. Download it to open it.");
-    }
+    return { kind: "html", html: await wordPage(buffer) };
   }
 
   // .doc, .ppt, .pptx và loại khác → PreviewError kèm lời khuyên tải về

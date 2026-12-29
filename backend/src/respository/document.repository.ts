@@ -35,21 +35,6 @@ const searchChunksStatement = db.prepare(`
   ORDER BY ts_rank(document_chunks.search_vector, to_tsquery('simple', @query)) DESC, files.name, document_chunks.chunk_index
   LIMIT @limit
 `);
-const chunksByFileStatement = db.prepare(`
-  SELECT
-    files.id AS file_id,
-    files.name AS file_name,
-    files.file_type,
-    files.folder_id,
-    files.visibility,
-    document_chunks.content
-  FROM document_chunks
-  JOIN files ON files.id = document_chunks.file_id
-  WHERE files.id = @fileId
-    AND files.deleted_at IS NULL
-  ORDER BY document_chunks.chunk_index
-  LIMIT @limit
-`);
 
 // replaceDocumentChunks: transaction xoá đoạn cũ, chèn từng đoạn mới
 export async function replaceDocumentChunks(
@@ -71,6 +56,3 @@ export async function hasDocumentChunks(fileId: string): Promise<boolean> {
 // searchDocumentChunks: chạy câu tìm với workspace, câu tìm, giới hạn
 export const searchDocumentChunks = (workspaceId: string, query: string, limit = 12) =>
   searchChunksStatement.all<DocumentChunkRecord>({ workspaceId, query, limit });
-
-export const listDocumentChunksByFile = (fileId: string, limit = 4) =>
-  chunksByFileStatement.all<DocumentChunkRecord>({ fileId, limit });

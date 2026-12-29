@@ -4,8 +4,8 @@ import path from "node:path";
 import { Router } from "express";
 import multer from "multer";
 import {
-  createEvent, createTeam, deleteEvent, deleteFile, deleteMember, fileContent, getInvite, getTeam, joinTeam, listEvents,
-  listFiles, listTeams, patchEvent, patchTeam, resetTeamInvite, uploadFiles,
+  addMembers, createEvent, createTeam, deleteEvent, deleteFile, deleteMember, fileContent, getTeam, joinTeam, listEvents,
+  listFiles, listTeams, lookupPerson, patchEvent, patchTeam, resetCode, uploadFiles,
 } from "../controller/team.controller";
 
 const uploadDirectory = path.join(os.tmpdir(), "docvault-uploads");
@@ -15,8 +15,8 @@ const upload = multer({ dest: uploadDirectory, limits: { fileSize: 100 * 1024 * 
 const teamRouter = Router();
 
 // Fixed paths come before /:teamId so they are not read as a team id.
-teamRouter.get("/join/:token", getInvite);
-teamRouter.post("/join/:token", joinTeam);
+teamRouter.post("/join", joinTeam);
+teamRouter.get("/people", lookupPerson);
 teamRouter.patch("/events/:eventId", patchEvent);
 teamRouter.delete("/events/:eventId", deleteEvent);
 teamRouter.get("/files/:fileId/content", fileContent);
@@ -26,7 +26,8 @@ teamRouter.get("/", listTeams);
 teamRouter.post("/", createTeam);
 teamRouter.get("/:teamId", getTeam);
 teamRouter.patch("/:teamId", patchTeam);
-teamRouter.post("/:teamId/invite/reset", resetTeamInvite);
+teamRouter.post("/:teamId/code/reset", resetCode);
+teamRouter.post("/:teamId/members", addMembers);
 teamRouter.delete("/:teamId/members/:userId", deleteMember);
 teamRouter.get("/:teamId/events", listEvents);
 teamRouter.post("/:teamId/events", createEvent);

@@ -172,7 +172,7 @@ function DemoSidebar() {
       {items.map(([icon, label]) => (
         <div key={label} className={sideItem}><Ti name={icon} />{label}{label === "Inbox" ? <span className="ml-auto grid h-5 min-w-5 place-items-center rounded-full bg-blue-600 text-[11px] font-semibold text-white">3</span> : null}</div>
       ))}
-      <p className="mx-3 mb-1.5 mt-4 text-[11px] font-semibold uppercase leading-[13px] tracking-[0.06em] text-gray-500">Teams</p>
+      <p className="mx-3 mb-1.5 mt-4 text-[11px] font-semibold uppercase leading-3.25 tracking-[0.06em] text-gray-500">Teams</p>
       <div className={`${sideItem} lp-act-team`}><span className="grid h-5.5 w-5.5 place-items-center rounded-md bg-blue-600 text-[11px] font-bold text-white">C</span>Capstone Team</div>
       <div className={sideItem}><span className="grid h-5.5 w-5.5 place-items-center rounded-md bg-amber-500 text-[11px] font-bold text-gray-900">M</span>Marketing</div>
       <div className="flex h-9 items-center rounded-[10px] px-3 text-blue-600">+ New team</div>
@@ -408,7 +408,7 @@ function Features() {
     ["md", "ghi-chu-hop.md", "…cần rà lại ", " trước thứ Sáu…"],
   ];
   return (
-    <section className="mx-auto max-w-[1440px] px-5 pt-35 md:px-30">
+    <section className="mx-auto max-w-360 px-5 pt-35 md:px-30">
       <h2 className={sectionTitle}>Mọi tài liệu, ngay tại<br />nơi bạn làm việc.</h2>
       <div className="mt-12 grid gap-6 lg:grid-cols-2">
         <Go className={`${card} h-140`}>
@@ -493,7 +493,7 @@ function Teams() {
     ["Vào nhóm bằng một link", "Gửi link mời, người nhận chỉ cần nhập tên. Tắt link khi đã đủ người."],
   ];
   return (
-    <section className="mx-auto max-w-[1440px] px-5 pt-35 md:px-30">
+    <section className="mx-auto max-w-360 px-5 pt-35 md:px-30">
       <h2 className={sectionTitle}>Làm việc cùng nhóm,<br />không cần mật khẩu.</h2>
       <div className="mt-9 grid gap-10 md:grid-cols-3">
         {points.map(([title, text]) => <div key={title}><b className="text-lg">{title}</b><p className="mt-2.5 text-base leading-relaxed text-gray-500">{text}</p></div>)}
@@ -527,7 +527,7 @@ function Teams() {
 
 function ShareAndAssistant() {
   return (
-    <section className="mx-auto grid max-w-[1440px] gap-6 px-5 pt-35 md:px-30 lg:grid-cols-2">
+    <section className="mx-auto grid max-w-360 gap-6 px-5 pt-35 md:px-30 lg:grid-cols-2">
       <Go className={`${card} h-132.5`}>
         <CardHead kicker="Link chia sẻ" title="Một link cho mỗi tệp và thư mục. Bạn quyết định ai được mở." />
         <div className="relative mt-7 flex flex-col gap-3.5 rounded-2xl border border-[#e5e3dd] bg-white p-5">
@@ -558,7 +558,7 @@ function FinalCall() {
   return (
     <section className="flex flex-col items-center px-5 pb-40 pt-45 text-center">
       <Logo size={64} bg="#F7F6F3" />
-      <h2 className="mt-7 text-[44px] font-extrabold tracking-[-0.05em] md:text-[90px]">Sắp xếp tài liệu, ngay hôm nay.</h2>
+      <h2 className="mt-7 text-[44px] font-extrabold tracking-tighter md:text-[90px]">Sắp xếp tài liệu, ngay hôm nay.</h2>
       <div className="mt-9 flex flex-wrap justify-center gap-3">
         <Go className="flex h-11.5 items-center rounded-full bg-gray-900 px-5.5 text-base font-semibold text-white hover:bg-black">Dùng Stargate miễn phí</Go>
         <Go className="flex h-11.5 items-center rounded-full bg-[#ebe9e3] px-5.5 text-base font-semibold hover:bg-[#e2dfd8]">Đăng nhập</Go>
@@ -574,7 +574,7 @@ function Footer() {
     ["Công ty", ["Về chúng tôi", "Bảo mật", "Điều khoản & quyền riêng tư", "Liên hệ"]],
   ];
   return (
-    <footer className="mx-auto grid max-w-[1440px] gap-10 border-t border-[#e8e6e0] px-5 py-14 text-[15px] md:grid-cols-[1.6fr_1fr_1fr_1fr] md:px-30">
+    <footer className="mx-auto grid max-w-360 gap-10 border-t border-[#e8e6e0] px-5 py-14 text-[15px] md:grid-cols-[1.6fr_1fr_1fr_1fr] md:px-30">
       <div className="flex flex-col justify-between">
         <Go className="flex items-center gap-3"><Logo size={40} bg="#F7F6F3" /><span className="text-[28px] font-bold tracking-[-0.03em]">Stargate</span></Go>
         <p className="mt-12 font-serif text-lg leading-normal text-gray-700">“Một nơi cho mọi tài liệu,<br />để đội ngũ chỉ việc làm việc.”</p>

@@ -197,43 +197,6 @@ CREATE TABLE IF NOT EXISTS document_chunks (
   UNIQUE (file_id, chunk_index)
 );
 
-CREATE TABLE IF NOT EXISTS ai_chat_sessions (
-  id TEXT PRIMARY KEY,
-  seq BIGINT GENERATED ALWAYS AS IDENTITY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  title TEXT NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS ai_chat_messages (
-  id TEXT PRIMARY KEY,
-  seq BIGINT GENERATED ALWAYS AS IDENTITY,
-  session_id TEXT NOT NULL REFERENCES ai_chat_sessions(id) ON DELETE CASCADE,
-  role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
-  content TEXT NOT NULL,
-  sources_json TEXT,
-  approval_json TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-
-CREATE TABLE IF NOT EXISTS ai_agent_approvals (
-  id TEXT PRIMARY KEY,
-  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  session_id TEXT REFERENCES ai_chat_sessions(id) ON DELETE SET NULL,
-  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
-  action_name TEXT NOT NULL,
-  message TEXT NOT NULL,
-  action_json TEXT NOT NULL,
-  status TEXT NOT NULL DEFAULT 'pending'
-    CHECK (status IN ('pending', 'approved', 'denied', 'executed', 'failed', 'expired')),
-  result_message TEXT,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-  decided_at TIMESTAMPTZ,
-  executed_at TIMESTAMPTZ
-);
-
 -- One row per (user, browser/computer, workspace folder) that keeps a local folder in sync.
 -- Bảng sync_links: người nào, máy nào, đồng bộ thư mục nào
 -- Tên máy, trình duyệt, tên thư mục trên máy, số file, lần cuối
@@ -272,9 +235,6 @@ CREATE INDEX IF NOT EXISTS idx_trash_items_workspace_id ON trash_items(workspace
 -- Chỉ mục theo file, và chỉ mục GIN cho tìm chữ
 CREATE INDEX IF NOT EXISTS idx_document_chunks_file_id ON document_chunks(file_id);
 CREATE INDEX IF NOT EXISTS idx_document_chunks_search ON document_chunks USING GIN (search_vector);
-CREATE INDEX IF NOT EXISTS idx_ai_chat_sessions_user_id ON ai_chat_sessions(user_id, updated_at);
-CREATE INDEX IF NOT EXISTS idx_ai_chat_messages_session_id ON ai_chat_messages(session_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_ai_agent_approvals_user_status ON ai_agent_approvals(user_id, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_sync_links_user_id ON sync_links(user_id);
 
 -- Team spaces: a shared calendar and a long-term archive for a group, joined with an invite link.
@@ -357,3 +317,48 @@ CREATE TABLE IF NOT EXISTS folder_links (
 
 -- Text read from archive files so the archive search finds words inside them.
 ALTER TABLE team_files ADD COLUMN IF NOT EXISTS content_text TEXT;
+
+-- Mã nhóm (TM-XXXXXX) để gia nhập, thay cho link mời; nhóm cũ được tạo mã khi có người mở nhóm
+ALTER TABLE teams ADD COLUMN IF NOT EXISTS join_code TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS teams_join_code_idx ON teams(join_code);
+
+-- Các máy đã từng kết nối bằng CLI; secret_hash để máy khác không giả được mã này
+CREATE TABLE IF NOT EXISTS remote_machines (
+  code TEXT PRIMARY KEY,
+  secret_hash TEXT NOT NULL,
+  name TEXT NOT NULL,
+  last_seen_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Ai đang mở được máy nào; grant_key do CLI của máy đó ký, server chỉ giữ hộ
+CREATE TABLE IF NOT EXISTS remote_access (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code TEXT NOT NULL REFERENCES remote_machines(code) ON DELETE CASCADE,
+  grant_key TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, code)
+);
+
+CREATE TABLE IF NOT EXISTS session_chat (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS chat_messages (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES session_chat(id) ON DELETE CASCADE,
+    role TEXT NOT NULL CHECK(role IN('user', 'assistant')),
+    content TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- Chữ đọc được từ các file đính kèm vào một tin nhắn, để các câu sau AI vẫn nhớ nội dung file
+CREATE TABLE IF NOT EXISTS chat_files (
+    id TEXT PRIMARY KEY,
+    message_id TEXT NOT NULL REFERENCES chat_messages(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    content TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS chat_files_message_idx ON chat_files(message_id);
+CREATE INDEX IF NOT EXISTS session_chat_user_idx ON session_chat(user_id, created_at);
+CREATE INDEX IF NOT EXISTS chat_messages_conversation_idx ON chat_messages(conversation_id, created_at);

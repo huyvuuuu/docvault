@@ -6,12 +6,13 @@ import { useFileTree } from "../hooks/useFileTree";
 import { useLocalSync } from "../hooks/useLocalSync";
 import { useMultiSelect } from "../hooks/useMultiSelect";
 import { useTrash } from "../hooks/useTrash";
-import { useWorkspaceAccess, type SharedMember } from "../hooks/useWorkspaceAccess";
+import { useWorkspaceAccess, type Permission } from "../hooks/useWorkspaceAccess";
 import { apiFetch } from "../lib/api";
 import { isDemo } from "../lib/demo";
 import { defaultDeviceName, describeBrowser } from "../lib/device";
 import { cleanSendItemIds, getSendItems } from "../lib/sendItems";
-import { pendingJoinKey, returnToKey, teamRequest, teamsChanged, type TeamSummary } from "../lib/teamApi";
+import { returnToKey, teamRequest, type TeamSummary } from "../lib/teamApi";
+import type { PersonEntry } from "../lib/people";
 import type { Folder } from "../types/file";
 import type { ShareTarget } from "../lib/shareLink";
 import ShareDialog from "../components/share/ShareDialog";
@@ -100,24 +101,11 @@ function WorkspacePage() {
     window.addEventListener("stargate:teams-changed", onChanged);
     return () => { window.clearTimeout(first); window.clearInterval(timer); window.removeEventListener("stargate:teams-changed", onChanged); };
   }, [refreshTeams]);
-  // An invite link opened before signing in comes back here once the sign-in is done.
+  // A share link opened before signing in comes back here once the sign-in is done.
   useEffect(() => {
-    const pending = localStorage.getItem(pendingJoinKey);
-    if (pending) { localStorage.removeItem(pendingJoinKey); navigate(`/join/${pending}`, { replace: true }); return; }
     const returnTo = localStorage.getItem(returnToKey);
     if (returnTo?.startsWith("/s/")) { localStorage.removeItem(returnToKey); navigate(returnTo, { replace: true }); }
   }, [navigate]);
-  const createTeam = async () => {
-    if (isDemo) return;
-    const name = window.prompt("Team name")?.trim();
-    if (!name) return;
-    try {
-      const created = await teamRequest<{ id: string }>("", token, { method: "POST", body: JSON.stringify({ name }) });
-      teamsChanged();
-      navigate(`/workspace/teams/${created.id}`);
-    } catch (error) { notify(error instanceof Error ? error.message : "Unable to create team.", true); }
-  };
-
   const localSync = useLocalSync({
     userCode: user?.userCode,
     workspaceId: user?.workspaceId,
@@ -139,29 +127,28 @@ function WorkspacePage() {
   };
 
   // leaveWorkspace: DELETE /accessible/:workspaceId
-  // Đang ở workspace đó → về trang Shared; tải lại danh sách
+  // Đang ở workspace đó → về trang People; tải lại danh sách
   const leaveWorkspace = async (workspaceId: string) => {
     if (!token) return;
     const response = await apiFetch(`/api/workspaces/accessible/${workspaceId}`, { method: "DELETE", headers: { Authorization: `Bearer ${token}` } });
     if (!response.ok) { notify(await failureMessage(response, "Unable to leave workspace."), true); return; }
-    if (activeWorkspaceId === workspaceId) navigate("/workspace/shared");
+    if (activeWorkspaceId === workspaceId) navigate("/workspace/people");
     await workspaceAccess.refresh();
     notify("Left workspace.");
   };
 
-  // changeMemberPermission: đổi sang quyền ngược lại
-  // PATCH /members/:id với { permission }, tải lại, báo
-  const changeMemberPermission = async (member: SharedMember) => {
-    if (!token) return;
-    const nextPermission = member.permission === "view_download" ? "view_only" : "view_download";
-    const response = await apiFetch(`/api/workspaces/members/${member.id}`, {
-      method: "PATCH",
+  // setPersonPermission: họ đã xem được workspace của mình thì PATCH đổi quyền, chưa thì POST cho xem
+  // Quyền không đổi thì không gọi server
+  const setPersonPermission = async ({ id, name, member }: PersonEntry, permission: Permission) => {
+    if (!token || member?.permission === permission) return;
+    const response = await apiFetch(member ? `/api/workspaces/members/${member.id}` : "/api/workspaces/members", {
+      method: member ? "PATCH" : "POST",
       headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ permission: nextPermission }),
+      body: JSON.stringify(member ? { permission } : { userId: id, permission }),
     });
     if (!response.ok) { notify(await failureMessage(response, "Unable to change permission."), true); return; }
-    await workspaceAccess.refresh();
-    notify(`Permission changed to ${nextPermission === "view_download" ? "View + Download" : "View only"}.`);
+    await Promise.all([workspaceAccess.refresh(), refreshIncomingRequestCount()]);
+    notify(`${name} can now ${permission === "view_download" ? "view and download" : "view"} your workspace.`);
   };
 
   // revokeMemberAccess: DELETE /members/:id, tải lại, báo
@@ -189,7 +176,7 @@ function WorkspacePage() {
       value={{
         token, user, activeWorkspaceId, sharedAccess, fileTree, multiSelect, trash, workspaceAccess, localSync,
         inboxCount, incomingRequestCount, refreshInboxCount, refreshIncomingRequestCount, notify, openSend, openShare: (item) => { if (!isDemo) setShareTarget(item); }, teams,
-        openSyncDetails: setSyncDetailsFolderId, leaveWorkspace, changeMemberPermission, revokeMemberAccess,
+        openSyncDetails: setSyncDetailsFolderId, leaveWorkspace, setPersonPermission, revokeMemberAccess,
       }}
     >
       <main className="relative flex h-screen max-h-screen w-full overflow-hidden bg-white text-gray-900">
@@ -201,8 +188,6 @@ function WorkspacePage() {
           user={{ name: user.name, userCode: user.userCode }}
           inboxCount={inboxCount}
           incomingRequestCount={incomingRequestCount}
-          teams={teams}
-          onCreateTeam={() => void createTeam()}
         />
         <div className="relative flex min-w-0 flex-1 flex-col">
           <Outlet />
@@ -219,6 +204,7 @@ function WorkspacePage() {
             <div onClick={(event) => event.stopPropagation()} className="relative">
               <button type="button" onClick={() => setSendOpen(false)} className="absolute -right-2 -top-2 z-10 grid h-6 w-6 place-items-center rounded-full border border-gray-200 bg-white text-gray-500 shadow hover:text-gray-900" aria-label="Close"><i className="ti ti-x text-xs" /></button>
               <SendPanel
+                people={workspaceAccess.accessible}
                 token={token}
                 items={sendItems}
                 onRemoveItem={(itemId) => setSendItemIds((current) => current.filter((id) => id !== itemId))}

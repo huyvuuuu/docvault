@@ -2,10 +2,20 @@
 import { findFilesByWorkspace } from "../respository/file.repository";
 import { searchDocumentChunks } from "../respository/document.repository";
 import { ensureFileContentIndexed, normalizeDocumentQuery } from "./document-index.service";
-import { toFtsQuery } from "./ai-search.service";
 import { requireWorkspaceView } from "./permission.service";
 
 export type ContentMatch = { fileId: string; snippet: string };
+
+// toFtsQuery: đổi các từ đã gõ thành câu tìm của Postgres
+function toFtsQuery(query: string): string {
+  return query
+    .split(/\s+/)
+    .map((term) => term.replace(/[^a-z0-9_]/gi, ""))
+    .filter((term) => term.length >= 2)
+    .slice(0, 8)
+    .map((term) => `${term}:*`)
+    .join(" | ");
+}
 
 // makeSnippet: gộp khoảng trắng
 // Tìm vị trí sớm nhất của một từ (≥ 2 ký tự) đã gõ

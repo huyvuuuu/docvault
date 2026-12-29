@@ -1,312 +1,114 @@
-import type { AuthUser } from "./auth.service";
-import type { AiApprovalDecision, AiApprovalDecisionResponse, AiChatMessageSummary, AiChatRequest, AiChatResponse, AiChatSessionSummary, AiToolAction } from "../types/ai";
-import { searchAccessibleWorkspaceItems } from "./ai-search.service";
-import { executeAgentTool } from "./ai-tool.service";
-import { appendAiChatMessage, createAiChatSession, getAiChatSession, listAiChatMessages, listAiChatSessions, listRecentAiChatMessages } from "../respository/ai-chat.repository";
-import { createAiApproval, getPendingAiApproval, markAiApprovalDenied, markAiApprovalExecuted, markAiApprovalFailed } from "../respository/ai-approval.repository";
-import { getAiAttachmentContexts } from "./ai-attachment.service";
-import { findFileById, findFilesByWorkspace } from "../respository/file.repository";
-import { listDocumentChunksByFile } from "../respository/document.repository";
-import { ensureFileContentIndexed } from "./document-index.service";
-import { requireFileView, requireWorkspaceView } from "./permission.service";
-import type { FileRecord } from "../types/file";
+import { randomUUID } from "node:crypto";
+import { env } from "../config/env";
+import { db } from "../db/database";
+import {
+  createChatFile, createConversation, createMessage, findConversation, listChatFiles, listConversations, listMessages,
+} from "../respository/ai.repository";
+import { extractDocumentText } from "./document-index.service";
 
-const agentUrl = (process.env.AGENT_URL ?? "http://localhost:4000").replace(/\/$/, "");
-const agentSecret = process.env.AGENT_INTERNAL_SECRET ?? "dev-agent-secret";
+type ChatMessage = { role: "user" | "assistant"; content: string };
+type ChatFile = { name: string; content: string };
+type MessageWithFiles = ChatMessage & { files: ChatFile[] };
 
-export class AiServiceError extends Error {
-  constructor(public readonly statusCode: number, message: string) {
-    super(message);
-  }
+// Lỗi có kèm mã trạng thái để controller trả về cho client
+export class AiError extends Error {
+  constructor(public readonly statusCode: number, message: string) { super(message); }
 }
 
-function makeSessionTitle(message: string): string {
-  const title = message.replace(/\s+/g, " ").trim();
-  return title.length > 48 ? `${title.slice(0, 45)}...` : title || "Untitled";
-}
+// Số tin cũ gửi kèm để AI nhớ cuộc trò chuyện; gửi càng nhiều càng tốn tiền
+const historyLimit = 20;
+// Số ký tự tối đa giữ lại của một file, và của mọi file trong một lần hỏi
+const maxFileLength = 40_000;
+const maxTotalLength = 100_000;
 
-function parseJson<T>(value: string | null): T | undefined {
-  if (!value) return undefined;
-  try {
-    return JSON.parse(value) as T;
-  } catch {
-    return undefined;
-  }
-}
-
-function parseAction(value: string): AiToolAction {
-  return JSON.parse(value) as AiToolAction;
-}
-
-function normalizeIntentText(value: string): string {
-  return value
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\u0111/g, "d")
-    .replace(/\u0110/g, "D")
-    .toLowerCase();
-}
-
-const countableTypes = [
-  { label: "Word", fileType: "docx", patterns: ["word", "docx", "doc"] },
-  { label: "PDF", fileType: "pdf", patterns: ["pdf"] },
-  { label: "Excel", fileType: "xlsx", patterns: ["excel", "xlsx", "xls"] },
-  { label: "Slides", fileType: "pptx", patterns: ["slides", "slide", "powerpoint", "pptx", "ppt"] },
-  { label: "Images", fileType: "image", patterns: ["image", "images", "anh", "hinh", "png", "jpg", "jpeg"] },
-] as const;
-
-function requestedCountType(message: string): (typeof countableTypes)[number] | null {
-  const normalized = normalizeIntentText(message);
-  const asksForCount = /(bao nhieu|may|so luong|dem|count|how many)/i.test(normalized);
-  if (!asksForCount) return null;
-  return countableTypes.find((type) => type.patterns.some((pattern) => normalized.includes(pattern))) ?? null;
-}
-
-function fileMatchesCountType(file: FileRecord, fileType: (typeof countableTypes)[number]["fileType"]): boolean {
-  if (fileType === "image") return ["png", "jpg", "jpeg", "gif", "webp"].includes(file.file_type);
-  if (fileType === "docx") return ["docx", "doc", "odt", "rtf"].includes(file.file_type);
-  if (fileType === "xlsx") return ["xlsx", "xls", "csv", "ods"].includes(file.file_type);
-  if (fileType === "pptx") return ["pptx", "ppt", "pps", "ppsx", "odp"].includes(file.file_type);
-  return file.file_type === fileType;
-}
-
-async function answerWorkspaceCount(user: AuthUser, workspaceId: string, message: string): Promise<AiChatResponse | null> {
-  const type = requestedCountType(message);
-  if (!type) return null;
-
-  const access = await requireWorkspaceView(user.id, workspaceId);
-  const includePrivate = access === "owner";
-  const files = (await findFilesByWorkspace(workspaceId))
-    .filter((file) => includePrivate || file.visibility === "public")
-    .filter((file) => fileMatchesCountType(file, type.fileType));
-
-  const names = files.map((file, index) => `${index + 1}. ${file.name}`).join("\n");
-  return {
-    answer: files.length === 0
-      ? `Workspace này hiện không có file ${type.label}.`
-      : `Workspace này hiện có ${files.length} file ${type.label}:\n${names}`,
-    sources: files.map((file) => ({ fileId: file.id, fileName: file.name })),
-  };
-}
-
-function asksToSearchWorkspace(message: string): boolean {
-  const normalized = normalizeIntentText(message);
-  return /(tim|kiem|search|find|file|folder|thu muc|tai lieu|document|workspace|noi dung)/i.test(normalized);
-}
-
-async function getAttachedWorkspaceContexts(user: AuthUser, attachedFileIds: string[]): Promise<Array<{
-  id: string;
-  name: string;
-  text: string;
-}>> {
-  const contexts: Array<{ id: string; name: string; text: string }> = [];
-
-  for (const fileId of [...new Set(attachedFileIds)].filter(Boolean)) {
-    const file = await findFileById(fileId);
-    if (!file) continue;
-    await requireFileView(user.id, file.workspace_id, file.visibility);
-    await ensureFileContentIndexed(file);
-    const chunks = await listDocumentChunksByFile(file.id, 8);
-    contexts.push({
-      id: file.id,
-      name: file.name,
-      text: chunks.length
-        ? chunks.map((chunk) => chunk.content).join("\n\n")
-        : "No readable text could be extracted from this file.",
-    });
-  }
-
-  return contexts;
-}
-
-function toSessionSummary(session: Awaited<ReturnType<typeof createAiChatSession>>): AiChatSessionSummary {
-  return {
-    id: session.id,
-    title: session.title,
-    workspaceId: session.workspace_id,
-    updatedAt: session.updated_at,
-  };
-}
-
-export async function listAgentSessions(user: AuthUser): Promise<AiChatSessionSummary[]> {
-  return (await listAiChatSessions(user.id)).map(toSessionSummary);
-}
-
-export async function listAgentMessages(user: AuthUser, sessionId: string): Promise<AiChatMessageSummary[]> {
-  const session = await getAiChatSession(user.id, sessionId);
-  if (!session) throw new AiServiceError(404, "Chat session not found.");
-
-  return (await listAiChatMessages(session.id)).map((message) => ({
-    id: message.id,
-    role: message.role,
-    text: message.content,
-    createdAt: message.created_at,
-    sources: parseJson<AiChatMessageSummary["sources"]>(message.sources_json),
-    approval: parseJson<AiChatMessageSummary["approval"]>(message.approval_json),
-  }));
-}
-
-export async function chatWithAgent(user: AuthUser, input: AiChatRequest): Promise<AiChatResponse> {
-  const activeWorkspaceId = input.activeWorkspaceId || user.workspaceId;
-  const session = input.conversationId
-    ? await getAiChatSession(user.id, input.conversationId)
-    : await createAiChatSession(user.id, activeWorkspaceId, makeSessionTitle(input.message));
-
-  if (!session) throw new AiServiceError(404, "Chat session not found.");
-
-  const history = (await listRecentAiChatMessages(session.id, 12)).map((message) => ({
-    role: message.role,
-    text: message.content,
-  }));
-
-  await appendAiChatMessage({
-    sessionId: session.id,
-    role: "user",
-    content: input.message,
-  });
-
-  const directAnswer = await answerWorkspaceCount(user, activeWorkspaceId, input.message);
-  if (directAnswer) {
-    const result = {
-      ...directAnswer,
-      conversationId: session.id,
-    };
-    await appendAiChatMessage({
-      sessionId: session.id,
-      role: "assistant",
-      content: result.answer,
-      sources: result.sources,
-    });
-    return result;
-  }
-
-  const temporaryAttachmentContexts = getAiAttachmentContexts(user.id, input.attachmentIds ?? []);
-  const workspaceAttachmentContexts = await getAttachedWorkspaceContexts(user, input.attachedFileIds);
-  const shouldSearchWorkspace = asksToSearchWorkspace(input.message) && temporaryAttachmentContexts.length === 0;
-  const attachmentContexts = [
-    ...(shouldSearchWorkspace ? [] : workspaceAttachmentContexts),
-    ...temporaryAttachmentContexts,
-  ];
-  const searchResults = shouldSearchWorkspace || attachmentContexts.length === 0
-    ? await searchAccessibleWorkspaceItems(user.id, activeWorkspaceId, input.message)
-    : [];
-
-  const response = await fetch(`${agentUrl}/agent/chat`, {
+// Gửi các tin nhắn cho OpenAI, trả về câu trả lời
+async function askAI(messages: ChatMessage[]): Promise<string> {
+  const response = await fetch("https://api.openai.com/v1/chat/completions", {
     method: "POST",
     headers: {
+      Authorization: `Bearer ${env.openaiApiKey}`,
       "Content-Type": "application/json",
-      "x-agent-secret": agentSecret,
     },
-    body: JSON.stringify({
-      user,
-      message: input.message,
-      conversationId: session.id,
-      activeWorkspaceId,
-      attachedFileIds: shouldSearchWorkspace ? [] : input.attachedFileIds,
-      attachmentContexts,
-      history,
-      searchResults,
-    }),
-  }).catch(() => {
-    throw new AiServiceError(502, "Agent service is not running.");
+    body: JSON.stringify({ model: "gpt-4o-mini", messages }),
   });
-
-  const payload = (await response.json().catch(() => ({}))) as Partial<AiChatResponse> & { message?: string };
   if (!response.ok) {
-    throw new AiServiceError(response.status, payload.message ?? "Agent service failed.");
+    const body = (await response.json().catch(() => ({}))) as { error?: { code?: string } };
+    throw new Error(`OpenAI request failed: HTTP ${response.status} ${body.error?.code ?? ""}`);
   }
-
-  if (payload.approval?.action) {
-    await createAiApproval({
-      id: payload.approval.id,
-      userId: user.id,
-      sessionId: session.id,
-      workspaceId: activeWorkspaceId,
-      actionName: payload.approval.actionName,
-      message: payload.approval.message,
-      action: payload.approval.action,
-    });
-  }
-
-  const approval = payload.approval
-    ? {
-      id: payload.approval.id,
-      actionName: payload.approval.actionName,
-      message: payload.approval.message,
-    }
-    : undefined;
-
-  const result = {
-    answer: payload.answer ?? "Stargate Agent did not return an answer.",
-    conversationId: session.id,
-    sources: payload.sources,
-    approval,
-  };
-
-  await appendAiChatMessage({
-    sessionId: session.id,
-    role: "assistant",
-    content: result.answer,
-    sources: result.sources,
-    approval: result.approval,
-  });
-
-  return result;
+  const data = (await response.json()) as { choices: { message: { content: string } }[] };
+  return data.choices[0].message.content;
 }
 
-export async function decideAgentApproval(
-  user: AuthUser,
-  approvalId: string,
-  decision: AiApprovalDecision,
-): Promise<AiApprovalDecisionResponse> {
-  const approval = await getPendingAiApproval(user.id, approvalId);
-  if (!approval) {
-    return {
-      answer: "I cannot find this approval request. It may have expired or already been handled.",
-      approvalId,
-      status: "missing",
-    };
+// Tìm cuộc trò chuyện, không có hoặc của người khác thì báo lỗi 404
+async function requireConversation(userId: string, conversationId: string) {
+  const conversation = await findConversation(conversationId, userId);
+  if (!conversation) throw new AiError(404, "Conversation not found.");
+  return conversation;
+}
+
+// Đọc chữ trong các file vừa tải lên; file không đọc được chữ thì báo lỗi kèm tên file
+async function readFiles(uploads: { name: string; path: string }[]): Promise<ChatFile[]> {
+  const files: ChatFile[] = [];
+  for (const { name, path } of uploads) {
+    const raw = await extractDocumentText(name, path).catch(() => "");
+    // Postgres không lưu được ký tự rỗng, thỉnh thoảng có trong PDF
+    const text = raw.replaceAll("\0", "").trim();
+    if (!text) throw new AiError(400, `No readable text was found in ${name}.`);
+    files.push({ name, content: text.length > maxFileLength ? `${text.slice(0, maxFileLength)}\n[The rest of this file was cut off.]` : text });
   }
+  return files;
+}
 
-  if (decision === "deny") {
-    const answer = "Action cancelled. I did not change your data.";
-    await markAiApprovalDenied(user.id, approvalId, answer);
-    return {
-      answer,
-      approvalId,
-      status: "denied",
-    };
-  }
+// Lấy các tin nhắn của một cuộc trò chuyện, mỗi tin kèm file của nó
+async function loadMessages(conversationId: string): Promise<MessageWithFiles[]> {
+  const [messages, files] = await Promise.all([listMessages(conversationId), listChatFiles(conversationId)]);
+  return messages.map(({ id, role, content }) => ({ role, content, files: files.filter((file) => file.message_id === id) }));
+}
 
-  const action = parseAction(approval.action_json);
+// Đổi sang dạng OpenAI cần: chữ của file đặt trước câu hỏi
+// Đi từ tin mới nhất về cũ, hết chỗ thì bỏ chữ của file cũ trước
+function toOpenAIMessages(messages: MessageWithFiles[]): ChatMessage[] {
+  let room = maxTotalLength;
+  return [...messages].reverse().map(({ role, content, files }) => {
+    const parts = files.map((file) => {
+      const text = file.content.slice(0, room);
+      room -= text.length;
+      return `File: ${file.name}\n${text || "[Left out because the conversation is too long.]"}`;
+    });
+    return { role, content: [...parts, content].join("\n\n") };
+  }).reverse();
+}
 
-  try {
-    if (action.type === "download_files") {
-      const answer = `Starting download for ${action.fileIds.length} file${action.fileIds.length === 1 ? "" : "s"}.`;
-      await markAiApprovalExecuted(user.id, approvalId, answer);
-      return {
-        answer,
-        approvalId,
-        status: "approved",
-        action,
-        clientAction: {
-          type: "download_files" as const,
-          fileIds: action.fileIds,
-        },
-      };
-    }
+// Trả lời một câu hỏi; không có conversationId thì tạo cuộc trò chuyện mới
+export async function sendChat(userId: string, content: string, conversationId?: string, uploads: { name: string; path: string }[] = []) {
+  const conversation = conversationId
+    ? await requireConversation(userId, conversationId)
+    : { id: randomUUID(), name: content.replace(/\s+/g, " ").slice(0, 60) };
+  const files = await readFiles(uploads);
 
-    const answer = await executeAgentTool(user, action);
-    await markAiApprovalExecuted(user.id, approvalId, answer);
-    return {
-      answer,
-      approvalId,
-      status: "approved",
-      action,
-    };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Agent action failed.";
-    await markAiApprovalFailed(user.id, approvalId, message);
-    throw error;
-  }
+  // Gửi kèm các tin cũ để AI nhớ những câu trước
+  const oldMessages = conversationId ? await loadMessages(conversationId) : [];
+  const askedAt = new Date();
+  const answer = await askAI(toOpenAIMessages([...oldMessages.slice(-historyLimit), { role: "user", content, files }]));
+
+  // Có câu trả lời rồi mới lưu, và lưu tất cả cùng lúc, nên không bao giờ có câu hỏi thiếu câu trả lời
+  await db.transaction(async () => {
+    if (!conversationId) await createConversation({ id: conversation.id, name: conversation.name, userId });
+    const messageId = randomUUID();
+    await createMessage({ id: messageId, conversationId: conversation.id, role: "user", content, createdAt: askedAt });
+    for (const file of files) await createChatFile({ id: randomUUID(), messageId, name: file.name, content: file.content });
+    await createMessage({ id: randomUUID(), conversationId: conversation.id, role: "assistant", content: answer, createdAt: new Date() });
+  });
+  return { conversationId: conversation.id, name: conversation.name, answer };
+}
+
+// Danh sách cuộc trò chuyện cho nút lịch sử
+export async function getConversations(userId: string) {
+  return (await listConversations(userId)).map((row) => ({ id: row.id, name: row.name, createdAt: row.created_at }));
+}
+
+// Tin nhắn của một cuộc trò chuyện; file chỉ cần tên để hiện lên màn hình
+export async function getMessages(userId: string, conversationId: string) {
+  await requireConversation(userId, conversationId);
+  return (await loadMessages(conversationId)).map(({ role, content, files }) => ({ role, content, files: files.map((file) => file.name) }));
 }

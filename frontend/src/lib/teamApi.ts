@@ -2,29 +2,20 @@ import { apiFetch, apiUrl } from "./api";
 import { track, updateActivity } from "./activity";
 import { postWithProgress } from "../hooks/useFileTree";
 import type { FileType } from "../types/file";
-import type { User } from "../types/user";
 
-export type TeamSummary = { id: string; name: string; role: "owner" | "member"; memberCount: number };
+export type TeamSummary = { id: string; name: string; role: "owner" | "member"; memberCount: number; latest: { text: string; at: string } };
+export type Person = { id: string; name: string; userCode: string };
 export type TeamMember = { id: string; name: string; userCode: string; role: "owner" | "member"; joinedAt: string };
 export type TeamDetail = {
   id: string; name: string; role: "owner" | "member"; ownerId: string; members: TeamMember[];
-  invite: { token: string; enabled: boolean } | null;
+  joinCode: string;
 };
 export type TeamFile = {
   id: string; name: string; type: FileType; mimeType: string | null; size: number; collection: string | null;
   addedBy: string | null; addedByName: string | null; createdAt: string;
 };
-export type TeamEventKind = "doc" | "note" | "task";
-export type TeamEvent = {
-  id: string; day: string; kind: TeamEventKind; title: string; details: string | null; fileId: string | null; fileName: string | null;
-  assigneeId: string | null; assigneeName: string | null; dueTime: string | null; done: boolean;
-  createdBy: string | null; createdByName: string | null; createdAt: string;
-};
-export type InvitePreview = { id: string; name: string; ownerName: string; memberCount: number; members: { name: string }[] };
 
-// Where a sign-in should come back to when someone opened an invite link before signing in.
-export const pendingJoinKey = "stargate.pendingJoin";
-// Any other page to return to after signing in, such as an opened share link.
+// Any page to return to after signing in, such as an opened share link.
 export const returnToKey = "stargate.returnTo";
 
 // Tells the sidebar to reload its team list.
@@ -42,17 +33,12 @@ export async function teamRequest<T>(path: string, token: string | null, init: R
   return (response.status === 204 ? undefined : await response.json()) as T;
 }
 
-export const joinTeamRequest = (inviteToken: string, token: string | null, name?: string) =>
-  teamRequest<{ teamId: string; token?: string; user?: User }>(`/join/${inviteToken}`, token, { method: "POST", body: JSON.stringify({ name }) });
+export const joinTeamByCode = (code: string, token: string | null) =>
+  teamRequest<{ teamId: string }>("/join", token, { method: "POST", body: JSON.stringify({ code }) });
+export const lookupPerson = (userCode: string, token: string | null) => teamRequest<Person>(`/people?code=${encodeURIComponent(userCode)}`, token);
 
 export const teamFileUrl = (fileId: string, token: string | null, download = false) =>
   apiUrl(`/api/teams/files/${fileId}/content?token=${encodeURIComponent(token ?? "")}${download ? "&download=1" : ""}`);
-
-export const inviteUrl = (inviteToken: string) => `${window.location.origin}/join/${inviteToken}`;
-
-const pad = (value: number) => String(value).padStart(2, "0");
-export const dayKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-export const parseDay = (key: string) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d); };
 
 // Uploads into the team archive with progress shown in the activity tray.
 export function uploadTeamFiles(teamId: string, token: string | null, files: File[], collection: string): Promise<TeamFile[]> {
@@ -72,9 +58,9 @@ export function uploadTeamFiles(teamId: string, token: string | null, files: Fil
   }, files.length === 1 ? `Added ${files[0].name}` : `Added ${files.length} files`);
 }
 
-const avatarColors = ["bg-gray-900 text-white", "bg-indigo-100 text-indigo-800", "bg-pink-100 text-pink-800", "bg-green-100 text-green-800", "bg-amber-100 text-amber-800"];
-export const avatarClass = (index: number) => avatarColors[index % avatarColors.length];
-
-// Team badge colours, in the order teams are listed.
-const teamColors = ["bg-blue-600 text-white", "bg-amber-500 text-gray-900", "bg-green-600 text-white", "bg-pink-600 text-white", "bg-violet-600 text-white"];
-export const teamColor = (index: number) => teamColors[Math.max(0, index) % teamColors.length];
+// Mỗi người, mỗi nhóm luôn có cùng một màu, tính từ mã của họ
+const colorIndex = (key: string) => [...key].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+const avatarColors = ["bg-indigo-100 text-indigo-800", "bg-pink-100 text-pink-800", "bg-green-100 text-green-800", "bg-amber-100 text-amber-800", "bg-violet-100 text-violet-800"];
+export const avatarClass = (key: string) => avatarColors[colorIndex(key) % avatarColors.length];
+const teamColors = ["bg-blue-600 text-white", "bg-amber-500 text-gray-900", "bg-green-700 text-white", "bg-pink-700 text-white", "bg-violet-600 text-white"];
+export const teamColor = (key: string) => teamColors[colorIndex(key) % teamColors.length];

@@ -1,20 +1,28 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { createAuthUser, getOwnedWorkspaceId } from "../respository/auth.repository";
 import {
-  addMember, createTeam, createTeamEvent, createTeamFile, deleteTeamEvent, deleteTeamFile, findRole, findTeam, findTeamByInvite,
+  addMember, createTeam, createTeamEvent, createTeamFile, deleteTeamEvent, deleteTeamFile, findPersonByCode, findPersonById, findRole, findTeam, findTeamByCode,
   findTeamEvent, findTeamFile, listMembers, listTeamEvents, listTeamFiles, listTeamsForUser, removeMember, renameTeam,
-  searchTeamFileIds, setInviteEnabled, setInviteToken, setTeamEventDone,
-  type TeamEventRecord, type TeamFileRecord,
+  searchTeamFileIds, setJoinCode, setJoinCodeIfMissing, setTeamEventDone,
+  type TeamEventRecord, type TeamFileRecord, type TeamSummaryRecord,
 } from "../respository/team.repository";
-import { createSession, readSession, type AuthUser } from "./auth.service";
 import { getFileType } from "./file.service";
 import { extractDocumentText } from "./document-index.service";
 import { newStorageKey, storage } from "./storage.service";
 
 export class TeamError extends Error { constructor(public readonly statusCode: number, message: string) { super(message); } }
 
-const newInviteToken = () => crypto.randomBytes(18).toString("base64url");
+// Mã nhóm gồm 6 ký tự, bỏ những chữ dễ nhìn nhầm như O và 0, I và 1
+const codeLetters = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+const newJoinCode = () => `TM-${Array.from({ length: 6 }, () => codeLetters[crypto.randomInt(codeLetters.length)]).join("")}`;
+
+// Mã mới lỡ trùng mã của nhóm khác thì tạo mã khác rồi thử lại
+async function withNewCode<T>(save: (code: string) => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try { return await save(newJoinCode()); }
+    catch (error) { if ((error as { code?: string }).code !== "23505" || attempt === 5) throw error; }
+  }
+}
 const text = (value: unknown, max: number): string | null => {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
@@ -40,41 +48,59 @@ const toEvent = (event: TeamEventRecord) => ({
   dueTime: event.due_time, done: event.done, createdBy: event.created_by, createdByName: event.created_by_name, createdAt: event.created_at,
 });
 
+// Việc mới nhất của nhóm: file vừa thêm hoặc người vừa vào, cái nào sau thì lấy, chưa có gì thì là lúc tạo nhóm
+function latestActivity(team: TeamSummaryRecord, userId: string): { text: string; at: string } {
+  const who = (id: string | null, name: string | null) => (id === userId ? "You" : name ?? "Someone");
+  if (team.last_file_at && (!team.last_member_at || team.last_file_at >= team.last_member_at)) {
+    return { text: `${who(team.last_file_by, team.last_file_by_name)} added ${team.last_file_name}`, at: team.last_file_at };
+  }
+  if (team.last_member_at) return { text: `${who(team.last_member_id, team.last_member_name)} joined the team`, at: team.last_member_at };
+  return { text: "Team created", at: team.created_at };
+}
+
 export async function getTeamsFor(userId: string) {
-  return (await listTeamsForUser(userId)).map((team) => ({ id: team.id, name: team.name, role: team.role, memberCount: team.member_count }));
+  return (await listTeamsForUser(userId)).map((team) => ({
+    id: team.id, name: team.name, role: team.role, memberCount: team.member_count, latest: latestActivity(team, userId),
+  }));
 }
 
 export async function createTeamFor(userId: string, nameInput: unknown) {
   const name = text(nameInput, 80);
   if (!name) throw new TeamError(400, "Give the team a name.");
-  return { id: await createTeam(name, userId, newInviteToken()) };
+  const inviteToken = crypto.randomBytes(18).toString("base64url");
+  return { id: await withNewCode((code) => createTeam(name, userId, inviteToken, code)) };
 }
 
 export async function getTeamDetail(teamId: string, userId: string) {
   const role = await requireTeamMember(teamId, userId);
-  const team = (await findTeam(teamId))!;
+  let team = (await findTeam(teamId))!;
+  // Nhóm tạo từ trước khi có mã thì tạo mã cho nó
+  if (!team.join_code) {
+    await withNewCode((code) => setJoinCodeIfMissing(teamId, code));
+    team = (await findTeam(teamId))!;
+  }
   const members = await listMembers(teamId);
   return {
     id: team.id, name: team.name, role, ownerId: team.owner_id,
     members: members.map((member) => ({ id: member.user_id, name: member.name, userCode: member.user_code, role: member.role, joinedAt: member.joined_at })),
-    invite: role === "owner" ? { token: team.invite_token, enabled: team.invite_enabled } : null,
+    joinCode: team.join_code,
   };
 }
 
-export async function updateTeam(teamId: string, userId: string, body: { name?: unknown; inviteEnabled?: unknown }) {
+export async function updateTeam(teamId: string, userId: string, body: { name?: unknown }) {
   await requireTeamOwner(teamId, userId);
   if (body.name !== undefined) {
     const name = text(body.name, 80);
     if (!name) throw new TeamError(400, "Give the team a name.");
     await renameTeam(teamId, name);
   }
-  if (typeof body.inviteEnabled === "boolean") await setInviteEnabled(teamId, body.inviteEnabled);
   return getTeamDetail(teamId, userId);
 }
 
-export async function resetInvite(teamId: string, userId: string) {
+// Tạo mã mới, mã cũ hết dùng được
+export async function resetTeamCode(teamId: string, userId: string) {
   await requireTeamOwner(teamId, userId);
-  await setInviteToken(teamId, newInviteToken());
+  await withNewCode((code) => setJoinCode(teamId, code));
   return getTeamDetail(teamId, userId);
 }
 
@@ -86,37 +112,33 @@ export async function removeTeamMember(teamId: string, userId: string, targetId:
   await removeMember(teamId, targetId);
 }
 
-async function openInvite(token: string) {
-  const team = await findTeamByInvite(token);
-  if (!team || !team.invite_enabled) throw new TeamError(404, "This invite link is not valid any more.");
-  return team;
+// Gia nhập bằng mã nhóm, đúng mã là vào luôn
+export async function joinWithCode(userId: string, codeInput: unknown) {
+  const code = text(codeInput, 20)?.toUpperCase();
+  if (!code) throw new TeamError(400, "Enter the team code.");
+  const team = await findTeamByCode(code);
+  if (!team) throw new TeamError(404, "No team has this code. Check it and try again.");
+  await addMember(team.id, userId);
+  return { teamId: team.id };
 }
 
-export async function previewInvite(token: string) {
-  const team = await openInvite(token);
-  const members = await listMembers(team.id);
-  return {
-    id: team.id, name: team.name,
-    ownerName: members.find((member) => member.role === "owner")?.name ?? "",
-    memberCount: members.length,
-    members: members.slice(0, 6).map((member) => ({ name: member.name })),
-  };
+// Tìm người theo đúng cả mã DVT, để không dò được danh sách người dùng
+export async function findPerson(codeInput: unknown) {
+  const code = text(codeInput, 20)?.toUpperCase();
+  if (!code || !/^DVT-\d{4}$/.test(code)) throw new TeamError(400, "User codes look like DVT-1234.");
+  const person = await findPersonByCode(code);
+  if (!person) throw new TeamError(404, "No one has this code.");
+  return { id: person.id, name: person.name, userCode: person.user_code };
 }
 
-// Someone already signed in joins as themselves; anyone else becomes a guest with only a name.
-export async function joinWithInvite(token: string, sessionToken: string | null, nameInput: unknown): Promise<{ teamId: string; token?: string; user?: AuthUser }> {
-  const team = await openInvite(token);
-  if (sessionToken) {
-    const user = readSession(sessionToken);
-    await addMember(team.id, user.id);
-    return { teamId: team.id };
-  }
-  const name = text(nameInput, 60);
-  if (!name) throw new TeamError(400, "Enter your name so the team knows who you are.");
-  const record = await createAuthUser({ name, email: `guest-${crypto.randomUUID()}@guest.stargate.local`, googleSub: null });
-  await addMember(team.id, record.id);
-  const user: AuthUser = { id: record.id, userCode: record.user_code, name: record.name, email: record.email, workspaceId: await getOwnedWorkspaceId(record.id) };
-  return { teamId: team.id, token: createSession(user), user };
+// Ai trong nhóm cũng thêm được người, người được thêm vào nhóm ngay
+export async function addTeamMembers(teamId: string, userId: string, idsInput: unknown) {
+  await requireTeamMember(teamId, userId);
+  const ids = Array.isArray(idsInput) ? [...new Set(idsInput.filter((id): id is string => typeof id === "string"))] : [];
+  if (!ids.length || ids.length > 50) throw new TeamError(400, "Choose between 1 and 50 people.");
+  for (const id of ids) if (!(await findPersonById(id))) throw new TeamError(404, "One of these people no longer has an account.");
+  for (const id of ids) await addMember(teamId, id);
+  return getTeamDetail(teamId, userId);
 }
 
 const dayPattern = /^\d{4}-\d{2}-\d{2}$/;

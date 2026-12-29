@@ -4,8 +4,8 @@ import { getAuthenticatedUser } from "../middlewares/auth.middleware";
 import { AuthError } from "../service/auth.service";
 import { StorageNotFoundError, storage } from "../service/storage.service";
 import {
-  addTeamEvent, addTeamFiles, createTeamFor, getTeamDetail, getTeamEvents, getTeamFileFor, getTeamFiles, getTeamsFor,
-  joinWithInvite, previewInvite, removeEvent, removeTeamFile, removeTeamMember, resetInvite, setEventDone, TeamError, updateTeam,
+  addTeamEvent, addTeamFiles, addTeamMembers, createTeamFor, findPerson, getTeamDetail, getTeamEvents, getTeamFileFor, getTeamFiles, getTeamsFor,
+  joinWithCode, removeEvent, removeTeamFile, removeTeamMember, resetTeamCode, setEventDone, TeamError, updateTeam,
 } from "../service/team.service";
 
 const param = (request: Request, name: string): string => {
@@ -38,14 +38,13 @@ export const listTeams = handle((request) => getTeamsFor(userId(request)));
 export const createTeam = handle(async (request, response) => { response.status(201); return createTeamFor(userId(request), request.body?.name); });
 export const getTeam = handle((request) => getTeamDetail(param(request, "teamId"), userId(request)));
 export const patchTeam = handle((request) => updateTeam(param(request, "teamId"), userId(request), request.body ?? {}));
-export const resetTeamInvite = handle((request) => resetInvite(param(request, "teamId"), userId(request)));
+export const resetCode = handle((request) => resetTeamCode(param(request, "teamId"), userId(request)));
 export const deleteMember = handle((request) => removeTeamMember(param(request, "teamId"), userId(request), param(request, "userId")));
 
-export const getInvite = handle((request) => previewInvite(param(request, "token")));
-export const joinTeam = handle((request) => {
-  const header = request.header("authorization");
-  return joinWithInvite(param(request, "token"), header?.startsWith("Bearer ") ? header.slice(7) : null, request.body?.name);
-});
+export const addMembers = handle((request) => addTeamMembers(param(request, "teamId"), userId(request), request.body?.userIds));
+export const joinTeam = handle((request) => joinWithCode(userId(request), request.body?.code));
+// userId trước để chưa đăng nhập thì không tra được ai
+export const lookupPerson = handle(async (request) => { userId(request); return findPerson(request.query.code); });
 
 export const listEvents = handle((request) => getTeamEvents(param(request, "teamId"), userId(request), request.query.from, request.query.to));
 export const createEvent = handle(async (request, response) => { response.status(201); return addTeamEvent(param(request, "teamId"), userId(request), request.body ?? {}); });

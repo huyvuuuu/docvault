@@ -28,11 +28,22 @@ const upsertMember = db.prepare(`
     joined_at = now()
 `);
 // SQL: workspace mà người gọi là thành viên active, kèm tên, mã chủ, quyền
-const accessibleWorkspaces = db.prepare(`SELECT w.id, w.name, u.name AS owner_name, u.user_code AS owner_code, m.permission FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id JOIN users u ON u.id = w.owner_id WHERE m.user_id = ? AND m.status = 'active' AND w.owner_id != ? ORDER BY w.name`);
+// Kèm file mới nhất mà người gọi được xem: chỉ file public, chưa xoá, không nằm trong thư mục đã xoá
+const accessibleWorkspaces = db.prepare(`
+  SELECT w.id, w.name, w.owner_id, u.name AS owner_name, u.user_code AS owner_code, m.permission, m.joined_at,
+    lf.name AS last_file_name, lf.created_at AS last_file_at
+  FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id JOIN users u ON u.id = w.owner_id
+  LEFT JOIN LATERAL (
+    SELECT f.name, f.created_at FROM files f LEFT JOIN folders d ON d.id = f.folder_id
+    WHERE f.workspace_id = w.id AND f.visibility = 'public' AND f.deleted_at IS NULL AND d.deleted_at IS NULL
+    ORDER BY f.created_at DESC LIMIT 1
+  ) lf ON TRUE
+  WHERE m.user_id = ? AND m.status = 'active' AND w.owner_id != ? ORDER BY w.name
+`);
 // Câu SQL: owner_id của workspace, LEFT JOIN thêm quyền và trạng thái của đúng người gọi (không là thành viên thì ra NULL)
 const getAccess = db.prepare(`SELECT w.owner_id, m.permission, m.status FROM workspaces w LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = ? WHERE w.id = ?`);
 // SQL: thành viên đang xem workspace của người gọi; tra id thành viên ra owner_id
-const sharedMembers = db.prepare(`SELECT m.id, u.name, u.user_code, m.permission FROM workspace_members m JOIN users u ON u.id = m.user_id JOIN workspaces w ON w.id = m.workspace_id WHERE w.owner_id = ? AND m.user_id != ? AND m.status = 'active' ORDER BY u.name`);
+const sharedMembers = db.prepare(`SELECT m.id, m.user_id, u.name, u.user_code, m.permission, m.joined_at FROM workspace_members m JOIN users u ON u.id = m.user_id JOIN workspaces w ON w.id = m.workspace_id WHERE w.owner_id = ? AND m.user_id != ? AND m.status = 'active' ORDER BY u.name`);
 const memberOwner = db.prepare("SELECT w.owner_id FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.id = ?");
 // SQL: đổi quyền, thu hồi (theo id thành viên), rời đi (theo workspace + người)
 const updateMemberPermission = db.prepare("UPDATE workspace_members SET permission = ? WHERE id = ? AND status = 'active'");
@@ -74,12 +85,29 @@ export async function reviewWorkspaceRequest(ownerId: string, requestId: string,
   });
 }
 
+// SQL: chủ của một workspace mà người gọi đang được xem; đóng yêu cầu đang chờ của một người
+const sharesWithMe = db.prepare("SELECT 1 FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id WHERE m.user_id = ? AND w.owner_id = ? AND m.status = 'active'");
+const acceptPending = db.prepare("UPDATE workspace_requests SET status = 'accepted', approved_permission = ?, reviewed_by = ?, reviewed_at = now() WHERE workspace_id = ? AND requester_id = ? AND status = 'pending'");
+
+// grantWorkspaceAccess: cho người khác xem workspace của mình mà không cần họ xin
+// Chỉ với người đang chia sẻ workspace của họ cho mình
+export async function grantWorkspaceAccess(ownerId: string, userId: string, permission: Permission): Promise<boolean> {
+  if (ownerId === userId || !(await sharesWithMe.get(ownerId, userId))) return false;
+  const workspace = await findOwnedWorkspace.get<{ id: string }>(ownerId);
+  if (!workspace) return false;
+  await db.transaction(async () => {
+    await acceptPending.run(permission, ownerId, workspace.id, userId);
+    await upsertMember.run(randomUUID(), workspace.id, userId, permission);
+  });
+  return true;
+}
+
 // getAccessibleWorkspaces
-export const getAccessibleWorkspaces = (userId: string) => accessibleWorkspaces.all<{ id: string; name: string; owner_name: string; owner_code: string; permission: string }>(userId, userId);
+export const getAccessibleWorkspaces = (userId: string) => accessibleWorkspaces.all<{ id: string; name: string; owner_id: string; owner_name: string; owner_code: string; permission: string; joined_at: string; last_file_name: string | null; last_file_at: string | null }>(userId, userId);
 // getWorkspaceAccess: chạy câu trên với (userId, workspaceId)
 export const getWorkspaceAccess = (userId: string, workspaceId: string) => getAccess.get<{ owner_id: string; permission: string | null; status: string | null }>(userId, workspaceId);
 // getSharedMembers
-export const getSharedMembers = (ownerId: string) => sharedMembers.all<{ id: string; name: string; user_code: string; permission: string }>(ownerId, ownerId);
+export const getSharedMembers = (ownerId: string) => sharedMembers.all<{ id: string; user_id: string; name: string; user_code: string; permission: string; joined_at: string }>(ownerId, ownerId);
 
 // changeMemberPermission: id thành viên phải thuộc workspace của người gọi, rồi UPDATE
 export async function changeMemberPermission(ownerId: string, memberId: string, permission: Permission): Promise<boolean> {
