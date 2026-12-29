@@ -1,3 +1,6 @@
+import { useState } from "react";
+import GetCodeGuide from "./GetCodeGuide";
+
 type ConnectCardProps = {
   step: "code" | "password";
   code: string;
@@ -16,20 +19,27 @@ const buttonClass = "h-11.5 rounded-xl bg-blue-600 text-sm font-semibold text-wh
 
 // Thẻ nhập mã máy, sau đó là mật khẩu nếu máy có đặt
 function ConnectCard({ step, code, password, error, busy, onCodeChange, onPasswordChange, onSubmitCode, onSubmitPassword, onChangeCode }: ConnectCardProps) {
+  const [guideOpen, setGuideOpen] = useState(false);
   // Dòng chữ dưới ô nhập: có lỗi thì hiện lỗi màu đỏ, không thì hiện gợi ý
   const hint = (text: string) => <p id="remote-hint" role={error ? "alert" : undefined} className={`text-[13px] ${error ? "text-red-700" : "text-gray-500"}`}>{error ?? text}</p>;
 
   // Bước 1: nhập mã máy
   if (step === "code") {
     return (
-      <form onSubmit={(event) => { event.preventDefault(); onSubmitCode(); }} className="flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-6">
-        <div className="flex flex-col gap-2">
-          <label htmlFor="remote-code" className="text-sm font-semibold text-gray-950">Computer code</label>
-          <input id="remote-code" value={code} onChange={(event) => onCodeChange(event.target.value)} maxLength={10} autoComplete="off" spellCheck={false} aria-describedby="remote-hint" placeholder="Example: 3C7CCB4985" className={`${inputClass} font-mono text-lg`} />
-          {hint("The owner runs “stargate code” to see this code.")}
-        </div>
-        <button type="submit" disabled={busy} className={buttonClass}>Continue</button>
-      </form>
+      <>
+        <form onSubmit={(event) => { event.preventDefault(); onSubmitCode(); }} className="flex flex-col gap-4 rounded-2xl border border-gray-200 bg-white p-6">
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <label htmlFor="remote-code" className="text-sm font-semibold text-gray-950">Computer code</label>
+              <button type="button" onClick={() => setGuideOpen(true)} aria-label="How to get a computer code" title="How to get a computer code" className="grid h-8 w-8 place-items-center rounded-full bg-gray-100 text-gray-700 hover:bg-gray-200"><i className="ti ti-info-circle text-lg" /></button>
+            </div>
+            <input id="remote-code" value={code} onChange={(event) => onCodeChange(event.target.value)} maxLength={10} autoComplete="off" spellCheck={false} aria-describedby="remote-hint" placeholder="Example: 3C7CCB4985" className={`${inputClass} font-mono text-lg`} />
+            {hint("The owner runs “stargate code” to see this code.")}
+          </div>
+          <button type="submit" disabled={busy} className={buttonClass}>Continue</button>
+        </form>
+        {guideOpen ? <GetCodeGuide onClose={() => setGuideOpen(false)} /> : null}
+      </>
     );
   }
 
