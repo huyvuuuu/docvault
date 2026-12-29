@@ -10,19 +10,29 @@ const serverUrl = process.env.STARGATE_SERVER ?? "wss://stargate-cle5.onrender.c
 // 2. Server hỏi thăm mỗi 30 giây, im lâu hơn mức này là coi như đã mất kết nối
 const silenceLimit = 75_000;
 
+// Tình trạng kết nối, để lệnh stargate status hỏi được
+export const state = { connected: false, message: "Đang kết nối." };
+
 export async function connectserver() {
   const { code } = await readConfig();
   let wait = 1000;
 
   // 3. Mất kết nối thì nối lại, mỗi lần hỏng thì chờ lâu hơn, nhiều nhất 30 giây
   for (;;) {
-    const result = await connectOnce(() => { wait = 1000; });
+    const result = await connectOnce(() => {
+      wait = 1000;
+      state.connected = true;
+      state.message = "";
+    });
     await dropUploads();
     if (result.stop) {
       console.log(result.message);
       return;
     }
-    console.log(`${result.message} Thử lại sau ${wait / 1000} giây.`);
+    // Mất mạng lâu thì cùng một lỗi lặp lại, chỉ báo lần đầu
+    if (state.connected || state.message !== result.message) console.log(`${result.message} Đang thử lại.`);
+    state.connected = false;
+    state.message = result.message;
     await new Promise((done) => setTimeout(done, wait));
     wait = Math.min(wait * 2, 30_000);
   }
@@ -53,7 +63,7 @@ export async function connectserver() {
         if (message.type === "welcome") {
           onWelcome();
           console.log(`Đã kết nối. Mã máy: ${code}`);
-          console.log(`Đang chia sẻ ${activeFolders(await readConfig()).length} thư mục hoặc file. Nhấn Ctrl+C để dừng.`);
+          console.log(`Đang chia sẻ ${activeFolders(await readConfig()).length} thư mục hoặc file.`);
         }
         if (message.type === "request") {
           const response = await answer(message).then(

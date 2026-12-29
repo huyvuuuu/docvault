@@ -12,16 +12,17 @@ function readTime(time: string): number | null {
 
 export const isActive = (folder: Folder) => folder.expiresAt !== undefined && Date.parse(folder.expiresAt) > Date.now();
 
-export async function saveFolder(dir: string, mode: string, time: string) {
+// Trả true khi đã lưu
+export async function saveFolder(dir: string, mode: string, time: string): Promise<boolean> {
   // 2. Chỉ nhận 100 là xem, 110 là xem và sửa
   if (mode !== "100" && mode !== "110") {
     console.log("Quyền chỉ được là 100 (chỉ xem) hoặc 110 (xem và sửa).");
-    return;
+    return false;
   }
   const duration = readTime(time);
   if (duration === null) {
     console.log("Thời gian phải có dạng 30m (phút), 2h (giờ) hoặc 1d (ngày).");
-    return;
+    return false;
   }
 
   // 3. Đổi sang đường dẫn đầy đủ rồi kiểm tra nó có thật
@@ -31,7 +32,7 @@ export async function saveFolder(dir: string, mode: string, time: string) {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     console.log(`Không tìm thấy: ${path}`);
-    return;
+    return false;
   }
 
   // 4. Đổi từng số của mode thành quyền
@@ -43,6 +44,7 @@ export async function saveFolder(dir: string, mode: string, time: string) {
   const folders = [...(config.folders ?? []).filter((item) => item.path !== path), folder];
   await saveConfig({ ...config, folders });
   console.log(`Đã lưu: ${path} (${describe(folder)})`);
+  return true;
 }
 
 // 6. Hiện mọi thứ đang chia sẻ
