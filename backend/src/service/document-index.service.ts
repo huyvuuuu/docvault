@@ -34,9 +34,9 @@ function normalizeSearchText(value: string): string {
     .toLowerCase();
 }
 
-// chunkText: gộp xuống dòng thừa, cắt thành đoạn 1800 ký tự
+// chunkText: bỏ ký tự rỗng (Postgres không lưu được, đôi khi có trong PDF), gộp xuống dòng thừa, cắt thành đoạn 1800 ký tự
 function chunkText(content: string): string[] {
-  const normalized = content.replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  const normalized = content.replaceAll("\0", "").replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   if (!normalized) return [];
 
   const chunks: string[] = [];
@@ -117,9 +117,20 @@ async function extractFileText(file: FileRecord): Promise<string> {
   return extractTextFromBuffer(file.name, await storage.getBuffer(file.storage_path));
 }
 
-export function indexFileContent(file: FileRecord): Promise<void> {
+// Đến lượt mới xem file đã có đoạn chưa, để file vừa tải lên không bị đọc hai lần khi có người tìm ngay lúc đó
+function indexFileContent(file: FileRecord): Promise<void> {
   if (!canIndexFile(file)) return Promise.resolve();
-  return runOneAtATime(() => indexFileContentNow(file));
+  return runOneAtATime(async () => {
+    if (!(await hasDocumentChunks(file.id))) await indexFileContentNow(file);
+  });
+}
+
+// indexInBackground: đọc chữ mà không bắt người tải lên phải chờ
+// Lỗi hoặc server tắt giữa chừng thì lần tìm kiếm sau sẽ đọc lại
+export function indexInBackground(file: FileRecord): void {
+  indexFileContent(file).catch((error) => {
+    console.warn(`Unable to index ${file.name}:`, error instanceof Error ? error.message : error);
+  });
 }
 
 // Không có trong kho → bỏ qua
@@ -139,7 +150,6 @@ async function indexFileContentNow(file: FileRecord): Promise<void> {
 
   const chunks = chunkText(content).map((chunk, index) => ({
     id: randomUUID(),
-    fileId: file.id,
     chunkIndex: index,
     content: chunk,
     searchText: normalizeSearchText(chunk),

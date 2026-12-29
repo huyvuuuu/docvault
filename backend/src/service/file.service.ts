@@ -7,7 +7,7 @@ import { createFolder, findChildFolder, findFolderById, findFoldersByWorkspace, 
 import type { FileRecord } from "../types/file";
 import type { FolderRecord } from "../types/folder";
 import { createTrashItem } from "../respository/trash.repository";
-import { indexFileContent } from "./document-index.service";
+import { indexInBackground } from "./document-index.service";
 import { newStorageKey, storage } from "./storage.service";
 
 // Khai báo kiểu dữ liệu gửi cho frontend (camelCase):
@@ -182,20 +182,28 @@ function visibleFoldersForSharedWorkspace(folders: FolderRecord[], visibleFiles:
   return folders.filter((folder) => visibleIds.has(folder.id));
 }
 
-// uploadWorkspaceFiles nhận một object, tách ra workspaceId, parentFolderId, userId, uploads (file multer: path, originalname, mimetype, size), relativePaths
-export async function uploadWorkspaceFiles({
-  workspaceId,
-  parentFolderId,
-  userId,
-  uploads,
-  relativePaths,
-}: {
+// Số file được đẩy lên kho cùng lúc; nhiều quá thì server ít bộ nhớ không chịu nổi
+const uploadsAtOnce = 4;
+
+type UploadInput = {
   workspaceId: string;
   parentFolderId: string | null;
   userId: string;
   uploads: Express.Multer.File[];
   relativePaths: string[];
-}): Promise<void> {
+};
+
+// uploadWorkspaceFiles nhận một object, tách ra workspaceId, parentFolderId, userId, uploads (file multer: path, originalname, mimetype, size), relativePaths
+// finally: thành công hay lỗi cũng xoá hết file tạm
+export async function uploadWorkspaceFiles(input: UploadInput): Promise<void> {
+  try {
+    await saveUploads(input);
+  } finally {
+    await Promise.all(input.uploads.map((upload) => fs.promises.rm(upload.path, { force: true })));
+  }
+}
+
+async function saveUploads({ workspaceId, parentFolderId, userId, uploads, relativePaths }: UploadInput): Promise<void> {
   // Không có workspace → 404
   // Có thư mục cha mà không tìm thấy hoặc thuộc workspace khác → 400
   // Không có file nào → 400
@@ -212,28 +220,27 @@ export async function uploadWorkspaceFiles({
     throw new FileError(400, "Choose at least one file.");
   }
 
-  // Với mỗi file (kèm số thứ tự index):
+  // Tạo thư mục trước, lần lượt từng cái: làm cùng lúc thì hai file chung thư mục sẽ tạo ra hai thư mục trùng tên
   // Lấy đường dẫn tương đối, cắt theo / → ["bao-cao", "q1", "a.pdf"]
   // Phần cuối là tên file, phần còn lại là các thư mục
-  // ensureFolderPath tìm hoặc tạo các thư mục đó, trả id thư mục cuối
+  // folderIds nhớ thư mục đã tìm rồi để khỏi hỏi lại database
+  const folderIds = new Map<string, string | null>();
+  const startedAt = Date.now();
+  const waiting: { upload: Express.Multer.File; name: string; folderId: string | null; sortOrder: number }[] = [];
   for (const [index, upload] of uploads.entries()) {
     const relativePath = relativePaths[index] || upload.originalname;
     const pathParts = relativePath.replaceAll("\\", "/").split("/").filter(Boolean);
     const name = pathParts.pop() || upload.originalname;
-    const folderId = await ensureFolderPath(workspaceId, parentFolderId, pathParts, userId);
+    const folderPath = pathParts.join("/");
+    if (!folderIds.has(folderPath)) folderIds.set(folderPath, await ensureFolderPath(workspaceId, parentFolderId, pathParts, userId));
+    waiting.push({ upload, name, folderId: folderIds.get(folderPath) ?? null, sortOrder: startedAt + index });
+  }
 
-    // Sinh khoá files/<uuid>
-    // Chép file tạm vào kho dưới khoá đó
-    // finally: thành công hay lỗi cũng xoá file tạm
+  // Lưu một file: chép file tạm vào kho dưới khoá files/<uuid>, rồi thêm một dòng vào bảng files
+  // Đọc chữ trong file để tìm kiếm thì làm sau, người dùng không phải chờ
+  const saveOne = async ({ upload, name, folderId, sortOrder }: (typeof waiting)[number]) => {
     const storageKey = newStorageKey();
-    try {
-      await storage.putFile(storageKey, upload.path, upload.mimetype || undefined);
-    } finally {
-      await fs.promises.rm(upload.path, { force: true });
-    }
-
-    // Thêm một dòng files: id mới, thư mục, tên, loại (đoán từ đuôi), MIME, kích thước, thứ tự, khoá trong kho, người tải
-    // Đánh chỉ mục nội dung để tìm kiếm được
+    await storage.putFile(storageKey, upload.path, upload.mimetype || undefined);
     const file = await createFile({
       id: randomUUID(),
       workspaceId,
@@ -242,12 +249,28 @@ export async function uploadWorkspaceFiles({
       fileType: getFileType(name),
       mimeType: upload.mimetype || null,
       sizeBytes: upload.size,
-      sortOrder: Date.now() + index,
+      sortOrder,
       storagePath: storageKey,
       createdBy: userId,
     });
-    await indexFileContent(file);
-  }
+    indexInBackground(file);
+  };
+
+  // Vài người thợ cùng lấy việc trong waiting, ai xong file này thì lấy file tiếp theo
+  // Có file lỗi thì bỏ các file chưa làm, chờ file đang làm dở xong rồi mới báo lỗi
+  const worker = async () => {
+    for (let item = waiting.shift(); item; item = waiting.shift()) {
+      try {
+        await saveOne(item);
+      } catch (error) {
+        waiting.length = 0;
+        throw error;
+      }
+    }
+  };
+  const results = await Promise.allSettled(Array.from({ length: uploadsAtOnce }, worker));
+  const failed = results.find((result) => result.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 // Bắt đầu từ thư mục cha được chọn

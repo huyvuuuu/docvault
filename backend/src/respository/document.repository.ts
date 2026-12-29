@@ -9,11 +9,13 @@ export type DocumentChunkRecord = {
   content: string;
 };
 
-// SQL: xoá mọi đoạn của file; chèn một đoạn; đếm đoạn của file
+// SQL: xoá mọi đoạn của file; chèn tất cả đoạn bằng một câu; đếm đoạn của file
+// unnest biến các mảng (id, thứ tự, nội dung...) thành nhiều dòng để chèn một lần
 const deleteChunksByFileStatement = db.prepare("DELETE FROM document_chunks WHERE file_id = ?");
-const insertChunkStatement = db.prepare(`
+const insertChunksStatement = db.prepare(`
   INSERT INTO document_chunks (id, file_id, chunk_index, content, search_text)
-  VALUES (@id, @fileId, @chunkIndex, @content, @searchText)
+  SELECT id, @fileId, chunk_index, content, search_text
+  FROM unnest(@ids::text[], @chunkIndexes::int[], @contents::text[], @searchTexts::text[]) AS t(id, chunk_index, content, search_text)
 `);
 const countChunksByFileStatement = db.prepare("SELECT COUNT(*) AS count FROM document_chunks WHERE file_id = ?");
 // SQL tìm: đoạn nối với file của nó
@@ -36,14 +38,21 @@ const searchChunksStatement = db.prepare(`
   LIMIT @limit
 `);
 
-// replaceDocumentChunks: transaction xoá đoạn cũ, chèn từng đoạn mới
+// replaceDocumentChunks: transaction xoá đoạn cũ, chèn mọi đoạn mới trong một lần gọi
 export async function replaceDocumentChunks(
   fileId: string,
-  chunks: Array<{ id: string; fileId: string; chunkIndex: number; content: string; searchText: string }>,
+  chunks: Array<{ id: string; chunkIndex: number; content: string; searchText: string }>,
 ): Promise<void> {
   await db.transaction(async () => {
     await deleteChunksByFileStatement.run(fileId);
-    for (const chunk of chunks) await insertChunkStatement.run(chunk);
+    if (!chunks.length) return;
+    await insertChunksStatement.run({
+      fileId,
+      ids: chunks.map((chunk) => chunk.id),
+      chunkIndexes: chunks.map((chunk) => chunk.chunkIndex),
+      contents: chunks.map((chunk) => chunk.content),
+      searchTexts: chunks.map((chunk) => chunk.searchText),
+    });
   });
 }
 
