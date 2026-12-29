@@ -16,6 +16,9 @@ const machines = new Map<string, Machine>();
 
 export const isOnline = (code: string) => machines.has(code);
 
+// Báo cho máy biết có thay đổi cần đồng bộ, không cần chờ trả lời; máy đang tắt thì bỏ qua
+export function pokeMachine(code: string): void { machines.get(code)?.ws.send(JSON.stringify({ type: "sync" })); }
+
 // Gửi một yêu cầu tới máy và chờ câu trả lời; mỗi yêu cầu có id riêng để biết câu trả lời nào của ai
 export function askMachine<T>(code: string, request: Record<string, unknown>, timeoutMs = 20_000): Promise<T> {
   const machine = machines.get(code);

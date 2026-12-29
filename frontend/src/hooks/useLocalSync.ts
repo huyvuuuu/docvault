@@ -434,5 +434,6 @@ export function useLocalSync({ userCode, workspaceId, token, onServerChanged, no
     syncLink,
     disconnect,
     removeRemote,
+    refreshRemote,
   };
 }

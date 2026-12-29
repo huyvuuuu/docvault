@@ -216,6 +216,21 @@ CREATE TABLE IF NOT EXISTS sync_links (
   UNIQUE (user_id, device_id, folder_id)
 );
 
+-- key_hash: có nghĩa là máy đồng bộ bằng CLI; khóa của nó chỉ mở được đúng thư mục này
+ALTER TABLE sync_links ADD COLUMN IF NOT EXISTS key_hash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS sync_links_key_idx ON sync_links(key_hash);
+
+-- Mã dùng một lần để nối CLI với tài khoản; folder_id trống là sẽ tạo thư mục mới
+CREATE TABLE IF NOT EXISTS sync_codes (
+  code_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  folder_id TEXT REFERENCES folders(id) ON DELETE CASCADE,
+  status TEXT NOT NULL DEFAULT 'waiting' CHECK (status IN ('waiting', 'opened', 'done')),
+  result_folder_id TEXT,
+  result_device_id TEXT,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_workspaces_owner_id ON workspaces(owner_id);
 CREATE INDEX IF NOT EXISTS idx_workspace_members_user_id ON workspace_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_workspace_requests_requester_id ON workspace_requests(requester_id);

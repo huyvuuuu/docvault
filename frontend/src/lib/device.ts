@@ -11,6 +11,16 @@ function readSystem(): { browser: string; os: string } {
   return { browser, os };
 }
 
+export function computerSystem(): "windows" | "mac" | "other" {
+  const { os } = readSystem();
+  return os === "Windows" ? "windows" : os === "macOS" ? "mac" : "other";
+}
+
+// Trình duyệt không biết CLI trên máy mình là máy nào, nên nhớ lại sau khi nối xong
+const appDeviceKey = "stargate.app-device";
+export const saveAppDevice = (id: string) => localStorage.setItem(appDeviceKey, id);
+export const getAppDevice = () => localStorage.getItem(appDeviceKey);
+
 export function describeBrowser(): string {
   const { browser, os } = readSystem();
   return os ? `${browser} on ${os}` : browser;

@@ -14,6 +14,8 @@ export type FolderSyncInfo = {
   /** Computers a folder is linked on, keyed by the linked (top) folder id. */
   folderDevices: Record<string, SyncLink[]>;
   onOpenDetails: (folderId: string) => void;
+  /** Copies this folder to a folder on this computer and keeps both the same. */
+  onSyncHere: (folder: { id: string; name: string }) => void;
 };
 
 type FolderNodeProps = {
@@ -245,6 +247,7 @@ function FolderNode({
             onDelete={() => void onDeleteItems([folder.id])}
             onSetVisibility={(visibility) => { void onSetFolderVisibility(folder.id, visibility); onOpenActionMenu(null); }}
             onSyncDetails={syncRoot.length > 0 ? () => { syncInfo?.onOpenDetails(folder.id); onOpenActionMenu(null); } : undefined}
+            onSyncHere={syncInfo ? () => { syncInfo.onSyncHere({ id: folder.id, name: folder.name }); onOpenActionMenu(null); } : undefined}
           />
         ) : null}
       </div>
@@ -350,6 +353,7 @@ function FolderActionsMenu({
   onDelete,
   onSetVisibility,
   onSyncDetails,
+  onSyncHere,
 }: {
   folder: Folder;
   pinned: boolean;
@@ -364,6 +368,7 @@ function FolderActionsMenu({
   onDelete: () => void;
   onSetVisibility: (visibility: Visibility) => void;
   onSyncDetails?: () => void;
+  onSyncHere?: () => void;
 }) {
   return (
     <div
@@ -385,6 +390,7 @@ function FolderActionsMenu({
       <MenuButton icon="ti-send" label="Send" onClick={onSend} />
       <MenuButton icon="ti-link" label="Share link" onClick={onShare} />
       {onSyncDetails ? <MenuButton icon="ti-folder-symlink" label="Sync details" onClick={onSyncDetails} /> : null}
+      {onSyncHere ? <MenuButton icon="ti-device-laptop" label="Sync to computer" onClick={onSyncHere} /> : null}
       <div className="my-1 h-px bg-gray-100" />
       <MenuButton
         icon="ti-world"

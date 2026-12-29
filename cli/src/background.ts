@@ -6,15 +6,19 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { connectserver, state } from "./connectserver.js";
+import { registerProtocol } from "./protocol.js";
+import { keepSyncing, reloadPairs, syncStatus, type PairStatus } from "./syncwork.js";
 import { privateFolder, readConfig } from "./machine.js";
 import { dropUploads } from "./requests.js";
 
 // 1. Chương trình cần chạy ngầm chính là file cli.js này
 const cliPath = fileURLToPath(new URL("./cli.js", import.meta.url));
 const version: string = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
+// Chạy qua npx thì chương trình chỉ nằm tạm trong máy, không chạy ngầm lâu dài được
+export const isTemporaryInstall = cliPath.includes("_npx");
 const logFile = join(privateFolder, "stargate.log");
 
-type Status = { version: string; connected: boolean; message: string };
+type Status = { version: string; connected: boolean; message: string; pairs?: PairStatus[] };
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
@@ -26,7 +30,7 @@ async function channel() {
 }
 
 // 3. Hỏi chương trình chạy ngầm, trả null nghĩa là nó không chạy
-async function ask(command: "status" | "stop"): Promise<Status | null> {
+export async function ask(command: "status" | "stop" | "sync"): Promise<Status | null> {
   const { path, secret } = await channel();
   return new Promise((done) => {
     const socket = connect(path);
@@ -66,7 +70,8 @@ export async function run(hidden: boolean) {
       let request: { command?: string; secret?: string } = {};
       try { request = JSON.parse(text); } catch { /* sai dạng thì coi như sai khóa */ }
       if (request.secret !== secret) { socket.destroy(); return; }
-      socket.end(JSON.stringify({ version, ...state } satisfies Status));
+      socket.end(JSON.stringify({ version, ...state, pairs: syncStatus() } satisfies Status));
+      if (request.command === "sync") reloadPairs();
       if (request.command === "stop") void dropUploads().finally(() => setTimeout(() => process.exit(0), 100));
     });
   });
@@ -79,6 +84,8 @@ export async function run(hidden: boolean) {
   // 8. Hai chương trình mở cùng lúc thì cái đến sau tự dừng
   if (!listening) return;
 
+  // Đồng bộ thư mục chạy song song với việc giữ kết nối
+  void keepSyncing();
   await connectserver();
   // Server từ chối hẳn thì thôi, không giữ chương trình lại
   process.exit(0);
@@ -86,12 +93,23 @@ export async function run(hidden: boolean) {
 
 // 9. Bật: tự chạy mỗi khi đăng nhập máy, và chạy ngay bây giờ
 export async function turnOn() {
-  if (cliPath.includes("_npx")) {
+  if (isTemporaryInstall) {
     console.log("Muốn Stargate tự kết nối thì cài hẳn vào máy: npm install -g @huyvuuuu/stargate-cli");
     await run(false);
     return;
   }
   const { code } = await readConfig();
+  const status = await startBackground();
+  console.log(`Mã máy: ${code}`);
+  if (status?.connected) console.log("Đã kết nối. Stargate chạy ngầm và tự kết nối lại mỗi khi bật máy.");
+  else if (status) console.log("Stargate đang chạy ngầm và sẽ tự kết nối khi server trả lời. Xem lại bằng: stargate status");
+  else console.log(`Chưa chạy được. Xem lý do trong: ${logFile}`);
+  console.log("Muốn tắt thì gõ: stargate off");
+}
+
+// Chạy ngầm và tự chạy khi đăng nhập máy, trả tình trạng sau khi chờ kết nối một lát
+export async function startBackground(): Promise<Status | null> {
+  await registerProtocol(cliPath);
   const autostart = autostartFile();
   await mkdir(dirname(autostart.path), { recursive: true });
   await writeFile(autostart.path, autostart.content);
@@ -111,17 +129,13 @@ export async function turnOn() {
     await sleep(250);
     status = await ask("status");
   }
-  console.log(`Mã máy: ${code}`);
-  if (status?.connected) console.log("Đã kết nối. Stargate chạy ngầm và tự kết nối lại mỗi khi bật máy.");
-  else if (status) console.log("Stargate đang chạy ngầm và sẽ tự kết nối khi server trả lời. Xem lại bằng: stargate status");
-  else console.log(`Chưa chạy được. Xem lý do trong: ${logFile}`);
-  console.log("Muốn tắt thì gõ: stargate off");
+  return status;
 }
 
 // 12. Tắt: dừng ngay và không tự chạy khi bật máy nữa
 export async function turnOff() {
   await rm(autostartFile().path, { force: true });
-  console.log(await stop() ? "Đã tắt. Không ai xem được máy này cho tới khi bật lại bằng: stargate" : "Không tắt được chương trình chạy ngầm, hãy thử lại.");
+  console.log(await stop() ? "Đã tắt. Không ai xem được máy này và các thư mục ngừng đồng bộ cho tới khi bật lại bằng: stargate" : "Không tắt được chương trình chạy ngầm, hãy thử lại.");
 }
 
 async function stop(): Promise<boolean> {

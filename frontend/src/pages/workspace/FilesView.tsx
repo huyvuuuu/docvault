@@ -26,7 +26,7 @@ function SharedHeader({ access }: { access: AccessibleWorkspace }) {
 
 // The file tree and preview of a workspace: the user's own, or (shared) one that somebody gave access to.
 function FilesView({ shared = false }: { shared?: boolean }) {
-  const { fileTree, multiSelect, trash, localSync, sharedAccess, notify, openSend, openShareItems, openSyncDetails, user } = useWorkspace();
+  const { fileTree, multiSelect, trash, localSync, sharedAccess, notify, openSend, openShareItems, openSyncDetails, openSyncFolder, user } = useWorkspace();
   const [treeWidth, setTreeWidth] = useState(300);
   const location = useLocation();
   const navigate = useNavigate();
@@ -76,7 +76,7 @@ function FilesView({ shared = false }: { shared?: boolean }) {
       <EmptyVault
         userCode={user.userCode}
         onUploadFiles={(files) => fileTree.uploadFiles(files, null)}
-        onSyncFolder={localSync.supported ? () => void localSync.connect() : undefined}
+        onSyncFolder={() => openSyncFolder()}
         onNotify={notify}
       />
     );
@@ -117,8 +117,8 @@ function FilesView({ shared = false }: { shared?: boolean }) {
         {/* Còn lại → hiện FileTree với data = cây lấy từ hook */}
         <FileTree
           data={fileTree.data}
-          syncInfo={!shared && localSync.supported ? { thisDeviceId: localSync.device.id, syncedFolderIds: localSync.syncedFolderIds, folderDevices: localSync.folderDevices, onOpenDetails: openSyncDetails } : undefined}
-          onSyncLocalFolder={!shared && localSync.supported ? () => void localSync.connect() : undefined}
+          syncInfo={!shared ? { thisDeviceId: localSync.device.id, syncedFolderIds: localSync.syncedFolderIds, folderDevices: localSync.folderDevices, onOpenDetails: openSyncDetails, onSyncHere: openSyncFolder } : undefined}
+          onSyncLocalFolder={!shared ? () => openSyncFolder() : undefined}
           syncLinks={shared ? [] : localSync.links}
           onStopSync={(linkId) => void localSync.disconnect(linkId)}
           onRetrySync={(linkId) => void localSync.syncLink(linkId)}

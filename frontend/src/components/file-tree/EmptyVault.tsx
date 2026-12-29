@@ -71,7 +71,7 @@ function EmptyVault({ userCode, onUploadFiles, onSyncFolder, onNotify }: EmptyVa
             <article className="flex min-w-60 flex-1 flex-col gap-2.5 rounded-2xl border border-gray-200 p-4.5">
               <i className="ti ti-folder-symlink text-2xl text-blue-600" />
               <div className="text-sm font-semibold text-gray-900">Sync a folder from your computer</div>
-              <div className="flex-1 text-xs leading-relaxed text-gray-500">Pick a folder and it appears here. Changes on either side stay in sync while this tab is open.</div>
+              <div className="flex-1 text-xs leading-relaxed text-gray-500">Pick a folder and it appears here. Changes on either side stay in sync.</div>
               <button type="button" onClick={onSyncFolder} className="self-start text-[13px] font-medium text-blue-600 hover:underline">Choose a folder →</button>
             </article>
           ) : null}

@@ -47,6 +47,25 @@ export async function registerSyncLink(token: string, input: SyncLinkInput): Pro
   return (await response.json()) as SyncLink;
 }
 
+export type SyncCodeStatus = "waiting" | "opened" | "done" | "expired";
+
+// Mã dùng một lần để CLI trên máy này nối với tài khoản
+export async function createSyncCode(token: string, folderId?: string): Promise<string> {
+  const response = await apiFetch("/api/sync/codes", {
+    method: "POST",
+    headers: { ...authorize(token), "Content-Type": "application/json" },
+    body: JSON.stringify({ folderId }),
+  });
+  if (!response.ok) throw await failure(response, "Unable to start");
+  return ((await response.json()) as { code: string }).code;
+}
+
+export async function fetchSyncCode(token: string, code: string): Promise<{ status: SyncCodeStatus; deviceId: string | null }> {
+  const response = await apiFetch(`/api/sync/codes/${encodeURIComponent(code)}`, { headers: authorize(token) });
+  if (!response.ok) throw await failure(response, "Unable to check the code");
+  return (await response.json()) as { status: SyncCodeStatus; deviceId: string | null };
+}
+
 export async function deleteSyncLink(token: string, linkId: string): Promise<void> {
   const response = await apiFetch(`/api/sync/links/${encodeURIComponent(linkId)}`, { method: "DELETE", headers: authorize(token) });
   if (!response.ok && response.status !== 404) throw await failure(response, "Unable to remove the computer");

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { Device } from "../../lib/device";
+import { getAppDevice, type Device } from "../../lib/device";
 import type { SyncLink } from "../../lib/syncApi";
 import type { LocalLink } from "../../hooks/useLocalSync";
 
@@ -34,8 +34,10 @@ const statusColor = { idle: "text-green-700", syncing: "text-blue-600", error: "
 function SyncDetailsDialog({ folderName, device, browser, local, remote, onSyncNow, onStop, onRemove, onRename, onClose }: SyncDetailsDialogProps) {
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(device.name);
-  const mine = remote.find((link) => link.deviceId === device.id);
-  const others = remote.filter((link) => link.deviceId !== device.id);
+  // Trên máy này thư mục có thể do trình duyệt đồng bộ, hoặc do CLI chạy ngầm
+  const inBackground = local ? undefined : remote.find((link) => link.deviceId === getAppDevice());
+  const mine = inBackground ?? remote.find((link) => link.deviceId === device.id);
+  const others = remote.filter((link) => link !== mine);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
@@ -80,17 +82,17 @@ function SyncDetailsDialog({ folderName, device, browser, local, remote, onSyncN
                   />
                 ) : (
                   <div className="flex items-center gap-2">
-                    <span className="truncate text-base font-semibold text-gray-900">{device.name}</span>
-                    <button type="button" onClick={() => { setDraft(device.name); setRenaming(true); }} aria-label="Rename this computer" className="grid h-6 w-6 place-items-center rounded text-gray-400 hover:bg-gray-100"><i className="ti ti-pencil text-sm" /></button>
+                    <span className="truncate text-base font-semibold text-gray-900">{inBackground?.deviceName ?? device.name}</span>
+                    {inBackground ? null : <button type="button" onClick={() => { setDraft(device.name); setRenaming(true); }} aria-label="Rename this computer" className="grid h-6 w-6 place-items-center rounded text-gray-400 hover:bg-gray-100"><i className="ti ti-pencil text-sm" /></button>}
                     <span className="rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-medium text-blue-700">This computer</span>
                   </div>
                 )}
-                <div className="mt-0.5 text-xs text-gray-500">{browser}</div>
+                <div className="mt-0.5 text-xs text-gray-500">{inBackground?.browser ?? browser}</div>
               </div>
             </div>
             <dl className="grid grid-cols-2 gap-4 text-sm">
               <div><dt className="text-xs text-gray-400">Folder on this computer</dt><dd className="mt-1 font-medium text-gray-900">{mine?.localFolderName ?? local?.name ?? "—"}</dd></div>
-              <div><dt className="text-xs text-gray-400">Status</dt><dd className={`mt-1 font-medium ${local ? statusColor[local.status] : "text-gray-500"}`}>{local ? statusText[local.status] : "Not syncing on this computer"}</dd></div>
+              <div><dt className="text-xs text-gray-400">Status</dt><dd className={`mt-1 font-medium ${local ? statusColor[local.status] : inBackground ? "text-green-700" : "text-gray-500"}`}>{local ? statusText[local.status] : inBackground ? "Syncing in the background" : "Not syncing on this computer"}</dd></div>
               <div><dt className="text-xs text-gray-400">Last synced</dt><dd className="mt-1 font-medium text-gray-900">{timeAgo(mine?.lastSyncedAt ?? null)}</dd></div>
               <div><dt className="text-xs text-gray-400">Items</dt><dd className="mt-1 font-medium text-gray-900">{mine ? `${mine.fileCount} files · ${mine.folderCount} folders` : "—"}</dd></div>
             </dl>
@@ -100,6 +102,7 @@ function SyncDetailsDialog({ folderName, device, browser, local, remote, onSyncN
                 <button type="button" onClick={onStop} className="h-9 rounded-lg border border-gray-200 px-4 text-[13px] text-red-700 hover:bg-red-50">Stop syncing on this computer</button>
               </div>
             ) : null}
+            {inBackground ? <button type="button" onClick={() => onRemove(inBackground.id)} className="h-9 self-start rounded-lg border border-gray-200 px-4 text-[13px] text-red-700 hover:bg-red-50">Stop syncing on this computer</button> : null}
           </div>
         </section>
 
