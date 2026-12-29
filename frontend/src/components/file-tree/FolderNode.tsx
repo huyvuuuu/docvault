@@ -6,6 +6,7 @@ import type { Folder, Visibility } from "../../types/file";
 import type { SyncLink } from "../../lib/syncApi";
 import FileNode from "./FileNode";
 import { useWorkspace } from "../../context/WorkspaceContext";
+import { getAppDevice } from "../../lib/device";
 
 export type FolderSyncInfo = {
   thisDeviceId: string;
@@ -13,6 +14,8 @@ export type FolderSyncInfo = {
   syncedFolderIds: ReadonlySet<string>;
   /** Computers a folder is linked on, keyed by the linked (top) folder id. */
   folderDevices: Record<string, SyncLink[]>;
+  /** The same computers, also listed for every folder inside a linked folder. */
+  coveringDevices: Record<string, SyncLink[]>;
   onOpenDetails: (folderId: string) => void;
   /** Copies this folder to a folder on this computer and keeps both the same. */
   onSyncHere: (folder: { id: string; name: string }) => void;
@@ -107,11 +110,14 @@ function FolderNode({
   const menuOpen = openActionMenuId === menuId;
   const editing = editingFolderId === folder.id;
   const syncRoot = syncInfo?.folderDevices[folder.id] ?? [];
-  const synced = syncInfo?.syncedFolderIds.has(folder.id) ?? false;
-  const otherDevices = syncRoot.filter((link) => link.deviceId !== syncInfo?.thisDeviceId);
-  const syncNames = syncRoot.map((link) => (link.deviceId === syncInfo?.thisDeviceId ? `${link.deviceName} (this computer)` : link.deviceName)).join(", ");
+  // Thư mục con nằm trong thư mục đang đồng bộ thì cũng được đồng bộ, nên cũng hiện biểu tượng xanh
+  const covering = syncInfo?.coveringDevices[folder.id] ?? [];
+  const appDevice = getAppDevice();
+  const synced = (syncInfo?.syncedFolderIds.has(folder.id) ?? false) || covering.some((link) => link.deviceId === appDevice);
+  const otherDevices = covering.filter((link) => link.deviceId !== syncInfo?.thisDeviceId);
+  const syncNames = covering.map((link) => (link.deviceId === syncInfo?.thisDeviceId || link.deviceId === appDevice ? `${link.deviceName} (this computer)` : link.deviceName)).join(", ");
   const folderIcon = synced
-    ? <i className="ti ti-folder-symlink text-base text-blue-500" title={syncRoot.length ? `Synced with ${syncNames}` : "Synced to your local folder"} />
+    ? <i className="ti ti-folder-symlink text-base text-blue-500" title={covering.length ? `Synced with ${syncNames}` : "Synced to your local folder"} />
     : otherDevices.length > 0
       ? <i className="ti ti-folder-symlink text-base text-blue-300" title={`Synced on ${syncNames}`} />
       : <i className={`ti ${isOpen ? "ti-folder-open" : "ti-folder"} text-base text-amber-500`} />;

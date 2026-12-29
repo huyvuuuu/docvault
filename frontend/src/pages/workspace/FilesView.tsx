@@ -8,6 +8,8 @@ import FileTree from "../../components/file-tree/FileTree";
 import PreviewPanel from "../../components/preview/PreviewPanel";
 import type { AccessibleWorkspace } from "../../hooks/useWorkspaceAccess";
 import { avatarClass } from "../../lib/teamApi";
+import type { SyncLink } from "../../lib/syncApi";
+import type { Folder } from "../../types/file";
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
 
@@ -22,6 +24,19 @@ function SharedHeader({ access }: { access: AccessibleWorkspace }) {
       </div>
     </header>
   );
+}
+
+// Với mỗi thư mục: các máy đang đồng bộ nó, tính cả khi máy đó nối với thư mục cha
+function getCoveringDevices(folders: Folder[], folderDevices: Record<string, SyncLink[]>): Record<string, SyncLink[]> {
+  const result: Record<string, SyncLink[]> = {};
+  const visit = (list: Folder[], above: SyncLink[]) => {
+    for (const folder of list) {
+      result[folder.id] = [...above, ...(folderDevices[folder.id] ?? [])];
+      visit(folder.children, result[folder.id]);
+    }
+  };
+  visit(folders, []);
+  return result;
 }
 
 // The file tree and preview of a workspace: the user's own, or (shared) one that somebody gave access to.
@@ -117,7 +132,7 @@ function FilesView({ shared = false }: { shared?: boolean }) {
         {/* Còn lại → hiện FileTree với data = cây lấy từ hook */}
         <FileTree
           data={fileTree.data}
-          syncInfo={!shared ? { thisDeviceId: localSync.device.id, syncedFolderIds: localSync.syncedFolderIds, folderDevices: localSync.folderDevices, onOpenDetails: openSyncDetails, onSyncHere: openSyncFolder } : undefined}
+          syncInfo={!shared ? { thisDeviceId: localSync.device.id, syncedFolderIds: localSync.syncedFolderIds, folderDevices: localSync.folderDevices, coveringDevices: getCoveringDevices(fileTree.data.folders, localSync.folderDevices), onOpenDetails: openSyncDetails, onSyncHere: openSyncFolder } : undefined}
           onSyncLocalFolder={!shared ? () => openSyncFolder() : undefined}
           syncLinks={shared ? [] : localSync.links}
           onStopSync={(linkId) => void localSync.disconnect(linkId)}
