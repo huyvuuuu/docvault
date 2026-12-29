@@ -28,6 +28,8 @@ export type WorkspaceContextValue = {
   notify: (message: string, danger?: boolean) => void;
   openSend: (itemIds: string[]) => void;
   openShare: (item: ShareTarget) => void;
+  /** One share link for everything selected. */
+  openShareItems: (itemIds: string[]) => Promise<void>;
   /** Teams the user is in. */
   teams: TeamSummary[];
   openSyncDetails: (folderId: string) => void;

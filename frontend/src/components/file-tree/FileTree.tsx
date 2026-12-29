@@ -45,10 +45,12 @@ type FileTreeProps = {
   onSetFileVisibility: (fileId: string, visibility: "public" | "private") => Promise<void>;
   onUploadFiles: (files: File[], parentFolderId?: string | null) => Promise<DocFile[] | void>;
   onToggleAllChecked: () => void;
+  onSelectAll: () => void;
   onRefresh: () => Promise<void>;
   onDownloadFiles: (fileIds: string[]) => Promise<void>;
   onDeleteItems: (itemIds: string[]) => Promise<void>;
   onSend: (itemIds: string[]) => void;
+  onShare: (itemIds: string[]) => void;
   onNotify: (message: string, danger?: boolean) => void;
   readOnly?: boolean;
   onMoveFile: (fileId: string, folderId: string | null, placement: "top" | "bottom") => Promise<void>;
@@ -91,10 +93,12 @@ function FileTree({
   onSetFileVisibility,
   onUploadFiles,
   onToggleAllChecked,
+  onSelectAll,
   onRefresh,
   onDownloadFiles,
   onDeleteItems,
   onSend,
+  onShare,
   onNotify,
   readOnly = false,
   onMoveFile,
@@ -254,12 +258,14 @@ function FileTree({
     >
       {!readOnly && checkedCount > 0 ? (
         <div role="toolbar" aria-label="Actions for selected items" className="mx-3 mb-2 flex h-11 items-center gap-0.5 rounded-xl border border-blue-200 bg-blue-50 pl-3 pr-1.5 text-blue-900">
-          <button type="button" onClick={onToggleAllChecked} className="grid h-4 w-4 place-items-center rounded bg-blue-600 text-white" aria-label={allSelected ? "Clear selection" : "Select all files"}>
+          <button type="button" onClick={onToggleAllChecked} className="grid h-4 w-4 place-items-center rounded bg-blue-600 text-white" aria-label="Clear selection">
             <i className={`ti ${allSelected ? "ti-check" : "ti-minus"} text-[10px]`} />
           </button>
           <span className="ml-2 flex-1 whitespace-nowrap text-[13px] font-semibold text-blue-700">{checkedCount} selected</span>
+          {allSelected ? null : <IconAction icon="ti-checks" label="Select all" text="Select all" onClick={onSelectAll} />}
           <IconAction icon="ti-download" label="Download selected" text="Download" onClick={() => void downloadSelected([...checkedIds])} />
           <IconAction icon="ti-send" label="Send selected" text="Send" onClick={() => onSend([...checkedIds])} />
+          <IconAction icon="ti-link" label="Share a link to selected" text="Share link" onClick={() => onShare([...checkedIds])} />
           <IconAction icon="ti-trash" label="Delete selected" text="Delete" danger onClick={() => void deleteSelected([...checkedIds])} />
           <IconAction icon="ti-x" label="Clear selection" text="Clear" onClick={onToggleAllChecked} />
         </div>

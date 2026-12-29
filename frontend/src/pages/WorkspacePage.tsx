@@ -10,11 +10,11 @@ import { useWorkspaceAccess, type Permission } from "../hooks/useWorkspaceAccess
 import { apiFetch } from "../lib/api";
 import { isDemo } from "../lib/demo";
 import { defaultDeviceName, describeBrowser } from "../lib/device";
-import { cleanSendItemIds, getSendItems } from "../lib/sendItems";
+import { cleanSendItemIds, dropPartlyChosenFolders, getSendItems } from "../lib/sendItems";
 import { returnToKey, teamRequest, type TeamSummary } from "../lib/teamApi";
 import type { PersonEntry } from "../lib/people";
 import type { Folder } from "../types/file";
-import type { ShareTarget } from "../lib/shareLink";
+import { linkRequest, type ShareTarget } from "../lib/shareLink";
 import ShareDialog from "../components/share/ShareDialog";
 import Sidebar from "../components/layout/Sidebar";
 import ActivityTray from "../components/common/ActivityTray";
@@ -165,6 +165,24 @@ function WorkspacePage() {
     setSendOpen(true);
   };
 
+  // openShareItems: bỏ các mục đã nằm trong thư mục cũng được chọn
+  // Còn một mục → hộp chia sẻ của chính nó; nhiều mục → nhờ server gom lại thành một link rồi mở hộp chia sẻ
+  const openShareItems = async (itemIds: string[]) => {
+    if (isDemo) return;
+    const ids = cleanSendItemIds(dropPartlyChosenFolders(itemIds, fileTree.data), fileTree.data);
+    if (ids.length === 1) {
+      const file = fileTree.allFiles.find((entry) => entry.id === ids[0]);
+      const folder = findFolder(fileTree.data.folders, ids[0]);
+      if (file) setShareTarget({ kind: "file", id: file.id, name: file.name, type: file.type, visibility: file.visibility });
+      else if (folder) setShareTarget({ kind: "folder", id: folder.id, name: folder.name, visibility: folder.visibility });
+      return;
+    }
+    try {
+      const { id } = await linkRequest<{ id: string }>("/bundles", token, { method: "POST", body: JSON.stringify({ itemIds: ids }) });
+      setShareTarget({ kind: "bundle", id, itemCount: ids.length });
+    } catch (error) { notify(error instanceof Error ? error.message : "Unable to make the link.", true); }
+  };
+
   if (!user) return null;
 
   const syncDetailsFolder = syncDetailsFolderId ? findFolder(fileTree.data.folders, syncDetailsFolderId) : undefined;
@@ -175,7 +193,7 @@ function WorkspacePage() {
     <WorkspaceProvider
       value={{
         token, user, activeWorkspaceId, sharedAccess, fileTree, multiSelect, trash, workspaceAccess, localSync,
-        inboxCount, incomingRequestCount, refreshInboxCount, refreshIncomingRequestCount, notify, openSend, openShare: (item) => { if (!isDemo) setShareTarget(item); }, teams,
+        inboxCount, incomingRequestCount, refreshInboxCount, refreshIncomingRequestCount, notify, openSend, openShare: (item) => { if (!isDemo) setShareTarget(item); }, openShareItems, teams,
         openSyncDetails: setSyncDetailsFolderId, leaveWorkspace, setPersonPermission, revokeMemberAccess,
       }}
     >
@@ -197,7 +215,7 @@ function WorkspacePage() {
 
         <ActivityTray />
 
-        {shareTarget ? <ShareDialog item={shareTarget} onClose={() => setShareTarget(null)} /> : null}
+        {shareTarget ? <ShareDialog key={`${shareTarget.kind}-${shareTarget.id}`} item={shareTarget} onClose={() => setShareTarget(null)} /> : null}
 
         {sendOpen ? (
           <div className="fixed inset-0 z-40 grid place-items-center bg-gray-900/40 p-4" onClick={() => setSendOpen(false)}>

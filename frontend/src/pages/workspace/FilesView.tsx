@@ -26,7 +26,7 @@ function SharedHeader({ access }: { access: AccessibleWorkspace }) {
 
 // The file tree and preview of a workspace: the user's own, or (shared) one that somebody gave access to.
 function FilesView({ shared = false }: { shared?: boolean }) {
-  const { fileTree, multiSelect, trash, localSync, sharedAccess, notify, openSend, openSyncDetails, user } = useWorkspace();
+  const { fileTree, multiSelect, trash, localSync, sharedAccess, notify, openSend, openShareItems, openSyncDetails, user } = useWorkspace();
   const [treeWidth, setTreeWidth] = useState(300);
   const location = useLocation();
   const navigate = useNavigate();
@@ -166,10 +166,12 @@ function FilesView({ shared = false }: { shared?: boolean }) {
             void trash.load();
           }}
           onSend={openSend}
+          onShare={(itemIds) => void openShareItems(itemIds)}
           onNotify={notify}
           readOnly={readOnly}
           // Kéo thả file → fileTree.moveFile
           onMoveFile={fileTree.moveFile}
+          onSelectAll={() => multiSelect.selectAll(allSelectableIds)}
           onToggleAllChecked={() => {
             if (multiSelect.checkedCount > 0) multiSelect.clearChecked();
             else multiSelect.selectAll(allSelectableIds);

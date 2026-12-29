@@ -315,6 +315,39 @@ CREATE TABLE IF NOT EXISTS folder_links (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Bảng link_bundles: một lần chọn nhiều file và thư mục để chia sẻ chung một link
+-- item_key tính từ các mục đã chọn: chọn lại đúng những mục đó thì ra lại link cũ
+CREATE TABLE IF NOT EXISTS link_bundles (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  item_key TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (workspace_id, item_key)
+);
+
+-- Bảng link_bundle_items: các mục trong mỗi lần chọn, mỗi dòng là một file hoặc một thư mục
+CREATE TABLE IF NOT EXISTS link_bundle_items (
+  bundle_id TEXT NOT NULL REFERENCES link_bundles(id) ON DELETE CASCADE,
+  file_id TEXT REFERENCES files(id) ON DELETE CASCADE,
+  folder_id TEXT REFERENCES folders(id) ON DELETE CASCADE,
+  CHECK (num_nonnulls(file_id, folder_id) = 1)
+);
+CREATE INDEX IF NOT EXISTS link_bundle_items_bundle_idx ON link_bundle_items(bundle_id);
+CREATE INDEX IF NOT EXISTS link_bundle_items_file_idx ON link_bundle_items(file_id);
+CREATE INDEX IF NOT EXISTS link_bundle_items_folder_idx ON link_bundle_items(folder_id);
+
+-- Bảng bundle_links: link của mỗi lần chọn, cùng dạng với file_links
+CREATE TABLE IF NOT EXISTS bundle_links (
+  bundle_id TEXT PRIMARY KEY REFERENCES link_bundles(id) ON DELETE CASCADE,
+  token TEXT NOT NULL UNIQUE,
+  access TEXT NOT NULL DEFAULT 'restricted' CHECK (access IN ('anyone', 'restricted')),
+  allow_download BOOLEAN NOT NULL DEFAULT TRUE,
+  expires_at TIMESTAMPTZ,
+  open_count INTEGER NOT NULL DEFAULT 0,
+  last_opened_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Text read from archive files so the archive search finds words inside them.
 ALTER TABLE team_files ADD COLUMN IF NOT EXISTS content_text TEXT;
 

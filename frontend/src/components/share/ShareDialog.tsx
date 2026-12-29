@@ -7,13 +7,14 @@ const expiryChoices: { label: string; days: number | null }[] = [
   { label: "Never", days: null }, { label: "1 day", days: 1 }, { label: "7 days", days: 7 }, { label: "30 days", days: 30 },
 ];
 
-// ShareDialog: đường /files/:id hoặc /folders/:id
+// ShareDialog: đường /files/:id, /folders/:id hoặc /bundles/:id (nhiều mục chung một link)
 // State: cài đặt link, lỗi, đang lưu, hạn đang chọn
-// The one share link of a file or folder: copy it, choose who can open it, whether they can download, and when it stops working.
+// The one share link of a file, a folder or several items: copy it, choose who can open it, whether they can download, and when it stops working.
 function ShareDialog({ item, onClose }: { item: ShareTarget; onClose: () => void }) {
   const base = `/${item.kind}s/${item.id}`;
-  const noun = item.kind === "folder" ? "folder" : "file";
-  const { token, user, workspaceAccess, notify, fileTree } = useWorkspace();
+  const noun = item.kind === "bundle" ? "items" : item.kind;
+  const title = item.kind === "bundle" ? `${item.itemCount} items` : `“${item.name}”`;
+  const { openShare, token, user, workspaceAccess, notify, fileTree } = useWorkspace();
   const [settings, setSettings] = useState<LinkSettings | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -28,7 +29,8 @@ function ShareDialog({ item, onClose }: { item: ShareTarget; onClose: () => void
   const save = async (patch: Record<string, unknown>) => {
     setSaving(true);
     try {
-      setSettings(await linkRequest<LinkSettings>(base, token, { method: "PATCH", body: JSON.stringify(patch) }));
+      const saved = await linkRequest<LinkSettings>(base, token, { method: "PATCH", body: JSON.stringify(patch) });
+      setSettings((current) => ({ ...saved, bundles: current?.bundles }));
       void fileTree.refreshTree(true);
     } catch (saveError) { notify(saveError instanceof Error ? saveError.message : "Unable to save.", true); }
     finally { setSaving(false); }
@@ -42,7 +44,7 @@ function ShareDialog({ item, onClose }: { item: ShareTarget; onClose: () => void
   // reset: hỏi lại, POST /reset, báo link cũ đã chết
   const reset = async () => {
     if (!window.confirm("Make a new link? The current link stops working for everyone.")) return;
-    try { setSettings(await linkRequest<LinkSettings>(`${base}/reset`, token, { method: "POST" })); notify("New link made. The old one no longer works."); }
+    try { const made = await linkRequest<LinkSettings>(`${base}/reset`, token, { method: "POST" }); setSettings((current) => ({ ...made, bundles: current?.bundles })); notify("New link made. The old one no longer works."); }
     catch (resetError) { notify(resetError instanceof Error ? resetError.message : "Unable to reset.", true); }
   };
 
@@ -52,12 +54,12 @@ function ShareDialog({ item, onClose }: { item: ShareTarget; onClose: () => void
 
   return (
     <div className="fixed inset-0 z-50 grid place-items-center bg-gray-900/40 p-4" onClick={onClose}>
-      <section role="dialog" aria-label={`Share ${item.name}`} onClick={(event) => event.stopPropagation()} className="flex w-full max-w-130 flex-col gap-5 rounded-[18px] bg-white p-6 shadow-2xl">
+      <section role="dialog" aria-label={`Share ${title}`} onClick={(event) => event.stopPropagation()} className="flex w-full max-w-130 flex-col gap-5 rounded-[18px] bg-white p-6 shadow-2xl">
         <div className="flex items-start gap-3">
-          {item.kind === "folder" ? <span className="grid h-8.5 w-8.5 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600"><i className="ti ti-folder text-xl" /></span> : <FileTypeIcon type={item.type ?? "other"} size={34} />}
+          {item.kind !== "file" ? <span className="grid h-8.5 w-8.5 shrink-0 place-items-center rounded-lg bg-blue-50 text-blue-600"><i className={`ti ${item.kind === "folder" ? "ti-folder" : "ti-files"} text-xl`} /></span> : <FileTypeIcon type={item.type ?? "other"} size={34} />}
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[17px] font-semibold text-gray-950">Share “{item.name}”</p>
-            <p className="text-[13px] text-gray-500">One link for this {noun}{item.kind === "folder" ? " and everything in it" : ""}. Change who can open it any time.</p>
+            <p className="truncate text-[17px] font-semibold text-gray-950">Share {title}</p>
+            <p className="text-[13px] text-gray-500">{item.kind === "bundle" ? "One link for all of them, with everything in the folders." : `One link for this ${noun}${item.kind === "folder" ? " and everything in it" : ""}.`} Change who can open it any time.</p>
           </div>
           <button type="button" onClick={onClose} aria-label="Close" className="grid h-8 w-8 place-items-center rounded-lg text-gray-500 hover:bg-gray-100"><i className="ti ti-x text-lg" /></button>
         </div>
@@ -110,6 +112,14 @@ function ShareDialog({ item, onClose }: { item: ShareTarget; onClose: () => void
               </div>
             ) : null}
 
+            {settings.bundles?.map((bundle) => (
+              <div key={bundle.id} className="flex items-center gap-2.5 rounded-[10px] bg-green-50 px-3 py-2 text-[13px] text-green-800">
+                <i className="ti ti-files text-base" />
+                <span className="flex-1">Anyone can also open this through a link to {bundle.itemCount} items.</span>
+                <button type="button" onClick={() => openShare({ kind: "bundle", id: bundle.id, itemCount: bundle.itemCount })} className="font-medium underline">Manage</button>
+              </div>
+            ))}
+
             <div className="flex flex-col gap-2">
               <p className="text-[13px] font-semibold text-gray-800">People with access</p>
               <div className="flex items-center gap-2.5">
@@ -121,7 +131,7 @@ function ShareDialog({ item, onClose }: { item: ShareTarget; onClose: () => void
                 <div key={member.id} className="flex items-center gap-2.5">
                   <span className="grid h-8 w-8 place-items-center rounded-full bg-indigo-100 text-xs font-semibold text-indigo-800">{member.name[0]?.toUpperCase()}</span>
                   <span className="min-w-0 flex-1 truncate text-sm text-gray-800">{member.name} <span className="text-xs text-gray-400">· {member.user_code}</span></span>
-                  <span className="text-xs text-gray-500">{item.visibility === "public" ? (member.permission === "view_download" ? "Can view & download" : "Can view") : `No access (private ${noun})`}</span>
+                  <span className="text-xs text-gray-500">{item.kind === "bundle" ? "Public items only" : item.visibility === "public" ? (member.permission === "view_download" ? "Can view & download" : "Can view") : `No access (private ${noun})`}</span>
                 </div>
               ))}
             </div>

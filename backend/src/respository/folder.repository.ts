@@ -17,6 +17,9 @@ const findFolderByIdStatement = db.prepare("SELECT * FROM folders WHERE id = ?")
 const findFoldersByWorkspaceStatement = db.prepare(`
   SELECT folders.*, EXISTS (
     SELECT 1 FROM folder_links l WHERE l.folder_id = folders.id AND l.access = 'anyone' AND (l.expires_at IS NULL OR l.expires_at > now())
+  ) OR EXISTS (
+    SELECT 1 FROM link_bundle_items i JOIN bundle_links l ON l.bundle_id = i.bundle_id
+    WHERE i.folder_id = folders.id AND l.access = 'anyone' AND (l.expires_at IS NULL OR l.expires_at > now())
   ) AS link_on
   FROM folders
   WHERE workspace_id = ? AND deleted_at IS NULL

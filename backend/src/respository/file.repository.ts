@@ -8,6 +8,9 @@ import type { CreateFileInput, FileRecord } from "../types/file";
 const findFilesByWorkspaceStatement = db.prepare(`
   SELECT files.*, EXISTS (
     SELECT 1 FROM file_links l WHERE l.file_id = files.id AND l.access = 'anyone' AND (l.expires_at IS NULL OR l.expires_at > now())
+  ) OR EXISTS (
+    SELECT 1 FROM link_bundle_items i JOIN bundle_links l ON l.bundle_id = i.bundle_id
+    WHERE i.file_id = files.id AND l.access = 'anyone' AND (l.expires_at IS NULL OR l.expires_at > now())
   ) AS link_on
   FROM files
   WHERE workspace_id = ? AND deleted_at IS NULL

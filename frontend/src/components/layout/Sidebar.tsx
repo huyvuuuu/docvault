@@ -19,8 +19,8 @@ function Sidebar({ compact, onExpand, onCollapse, onLogout, user, inboxCount, in
   const inPeople = /^\/workspace\/(people|shared|teams)(\/|$)/.test(pathname);
   const items: NavItem[] = [
     { to: "/workspace", label: "My files", icon: "ti-folder", end: true },
-    { to: "/workspace/search", label: "Search", icon: "ti-search" },
     { to: "/workspace/people", label: "People & teams", icon: "ti-users", badge: incomingRequestCount, active: inPeople },
+    { to: "/workspace/search", label: "Search", icon: "ti-search" },
     { to: "/workspace/inbox", label: "Inbox", icon: "ti-inbox", badge: inboxCount },
     { to: "/workspace/sent", label: "Sent", icon: "ti-send" },
     { to: "/workspace/trash", label: "Trash", icon: "ti-trash" },

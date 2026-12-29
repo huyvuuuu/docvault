@@ -6,14 +6,18 @@ import type { FileType } from "../types/file";
 export type LinkSettings = {
   token: string; access: "anyone" | "restricted"; allowDownload: boolean; expiresAt: string | null;
   expired: boolean; openCount: number; lastOpenedAt: string | null;
+  /** Open links of several items that also contain this file or folder. Only sent when the settings are loaded. */
+  bundles?: { id: string; itemCount: number }[];
 };
-/** What the share dialog is about: a file or a folder of the user's workspace. */
-export type ShareTarget = { kind: "file" | "folder"; id: string; name: string; type?: FileType; visibility: "public" | "private" };
+/** What the share dialog is about: a file, a folder, or several items (a bundle) of the user's workspace. */
+export type ShareTarget =
+  | { kind: "bundle"; id: string; itemCount: number }
+  | { kind: "file" | "folder"; id: string; name: string; type?: FileType; visibility: "public" | "private" };
 export type SharedEntry = { id: string; name: string; path: string; type: FileType; mimeType: string | null; size: number };
 type SharedCommon = { ownerName: string; access: "anyone" | "restricted"; canDownload: boolean; expiresAt: string | null };
 export type SharedInfo =
   | (SharedCommon & SharedEntry & { kind: "file" })
-  | (SharedCommon & { kind: "folder"; name: string; files: SharedEntry[] });
+  | (SharedCommon & { kind: "folder" | "bundle"; name: string; files: SharedEntry[] });
 
 // shareUrl: origin + /s/ + token
 export const shareUrl = (token: string) => `${window.location.origin}/s/${token}`;

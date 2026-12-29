@@ -22,6 +22,16 @@ export function cleanSendItemIds(itemIds: string[], data: FileTreeData): string[
   return unique.filter((id) => roots.includes(id) || !covered.has(id));
 }
 
+// Chọn thư mục rồi bỏ chọn vài file bên trong: bỏ chính thư mục đó ra, chỉ giữ các file còn được chọn
+// Nếu không, link sẽ chia sẻ cả những file người dùng đã bỏ chọn
+export function dropPartlyChosenFolders(itemIds: string[], data: FileTreeData): string[] {
+  const chosen = new Set(itemIds);
+  const partly = new Set(flattenFolders(data.folders)
+    .filter((folder) => flattenFolders([folder]).some((inside) => inside.files.some((file) => !chosen.has(file.id))))
+    .map((folder) => folder.id));
+  return itemIds.filter((id) => !partly.has(id));
+}
+
 function containsFolder(folder: Folder, folderId: string): boolean {
   return folder.children.some((child) => child.id === folderId || containsFolder(child, folderId));
 }

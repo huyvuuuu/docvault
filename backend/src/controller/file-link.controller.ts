@@ -4,7 +4,7 @@ import type { Request, Response } from "express";
 import { getAuthenticatedUser } from "../middlewares/auth.middleware";
 import { AuthError } from "../service/auth.service";
 import { FileError } from "../service/file.service";
-import { describeLink, fileForLink, getLinkSettings, LinkError, resetLink, updateLinkSettings } from "../service/file-link.service";
+import { createBundle, describeLink, fileForLink, getLinkSettings, LinkError, resetLink, updateLinkSettings } from "../service/file-link.service";
 import type { LinkKind } from "../respository/file-link.repository";
 import { PermissionError } from "../service/permission.service";
 import { getPreview, PreviewError } from "../service/preview.service";
@@ -33,13 +33,18 @@ function fail(error: unknown, response: Response): void {
   response.status(500).json({ message: "Unable to open the link." });
 }
 
-// kindOf: files → file, folders → folder, khác → 404
+// kindOf: files → file, folders → folder, bundles → bundle, khác → 404
 const kindOf = (request: Request): LinkKind => {
   const kind = param(request, "kind");
   if (kind === "files") return "file";
   if (kind === "folders") return "folder";
+  if (kind === "bundles") return "bundle";
   throw new LinkError(404, "Not found.");
 };
+// postBundle: gom các mục đã chọn trong workspace của người đăng nhập
+export async function postBundle(request: Request, response: Response) {
+  try { const user = getAuthenticatedUser(request); response.status(201).json(await createBundle(user.id, user.workspaceId, request.body?.itemIds)); } catch (error) { fail(error, response); }
+}
 // getSettings: getLinkSettings với người đăng nhập
 export async function getSettings(request: Request, response: Response) {
   try { response.json(await getLinkSettings(kindOf(request), param(request, "itemId"), getAuthenticatedUser(request).id)); } catch (error) { fail(error, response); }

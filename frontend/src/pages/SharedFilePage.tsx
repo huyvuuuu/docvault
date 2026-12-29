@@ -50,7 +50,7 @@ function SharedFilePage() {
             <span className="h-5 w-px bg-gray-200" />
             <span className="flex items-center gap-2 text-sm text-gray-600">
               <span className="grid h-6 w-6 place-items-center rounded-full bg-gray-900 text-[11px] font-semibold text-white">{ownerName[0]?.toUpperCase()}</span>
-              {ownerName} shared a {info?.kind === "folder" ? "folder" : "file"} with you
+              {ownerName} shared {info?.kind === "bundle" ? info.name : info?.kind === "folder" ? "a folder" : "a file"} with you
             </span>
           </>
         ) : null}
@@ -62,7 +62,7 @@ function SharedFilePage() {
 
       {info ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          {info.kind === "folder" ? (
+          {info.kind !== "file" ? (
             <FolderView info={info} linkToken={linkToken} session={session} pickedId={pickedId ?? info.files[0]?.id ?? null} onPick={setPickedId} zoom={zoom} setZoom={setZoom} />
           ) : (
             <>
@@ -133,9 +133,9 @@ function PreviewArea({ entry, zoom, sources }: { entry: SharedEntry; zoom: numbe
   );
 }
 
-// A shared folder: every file inside it on the left, the chosen one on the right.
+// A shared folder, or several shared items: every file inside on the left, the chosen one on the right.
 function FolderView({ info, linkToken, session, pickedId, onPick, zoom, setZoom }: {
-  info: Extract<SharedInfo, { kind: "folder" }>; linkToken: string; session: string | null; pickedId: string | null;
+  info: Extract<SharedInfo, { kind: "folder" | "bundle" }>; linkToken: string; session: string | null; pickedId: string | null;
   onPick: (id: string) => void; zoom: number; setZoom: (value: number) => void;
 }) {
   const picked = info.files.find((file) => file.id === pickedId) ?? null;
@@ -143,7 +143,7 @@ function FolderView({ info, linkToken, session, pickedId, onPick, zoom, setZoom 
     <div className="flex min-h-0 flex-1">
       <aside className="flex w-72 shrink-0 flex-col border-r border-gray-200 bg-white">
         <div className="flex items-center gap-2.5 border-b border-gray-200 px-4 py-3.5">
-          <span className="grid h-8 w-8 place-items-center rounded-lg bg-blue-50 text-blue-600"><i className="ti ti-folder text-lg" /></span>
+          <span className="grid h-8 w-8 place-items-center rounded-lg bg-blue-50 text-blue-600"><i className={`ti ${info.kind === "folder" ? "ti-folder" : "ti-files"} text-lg`} /></span>
           <div className="min-w-0">
             <h1 className="truncate text-[15px] font-semibold">{info.name}</h1>
             <p className="text-xs text-gray-500">{info.files.length} file{info.files.length === 1 ? "" : "s"}{info.expiresAt ? ` · ${daysLeft(info.expiresAt)}` : ""}</p>
@@ -161,7 +161,7 @@ function FolderView({ info, linkToken, session, pickedId, onPick, zoom, setZoom 
               </button>
             </li>
           ))}
-          {!info.files.length ? <li className="px-3 py-6 text-center text-sm text-gray-500">This folder is empty.</li> : null}
+          {!info.files.length ? <li className="px-3 py-6 text-center text-sm text-gray-500">There are no files here.</li> : null}
         </ul>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
