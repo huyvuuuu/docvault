@@ -91,7 +91,7 @@ function FilesView({ shared = false }: { shared?: boolean }) {
       <EmptyVault
         userCode={user.userCode}
         onUploadFiles={(files) => fileTree.uploadFiles(files, null)}
-        onSyncFolder={() => openSyncFolder()}
+        onSyncFolder={openSyncFolder}
         onNotify={notify}
       />
     );
@@ -132,8 +132,8 @@ function FilesView({ shared = false }: { shared?: boolean }) {
         {/* Còn lại → hiện FileTree với data = cây lấy từ hook */}
         <FileTree
           data={fileTree.data}
-          syncInfo={!shared ? { thisDeviceId: localSync.device.id, syncedFolderIds: localSync.syncedFolderIds, folderDevices: localSync.folderDevices, coveringDevices: getCoveringDevices(fileTree.data.folders, localSync.folderDevices), onOpenDetails: openSyncDetails, onSyncHere: openSyncFolder } : undefined}
-          onSyncLocalFolder={!shared ? () => openSyncFolder() : undefined}
+          syncInfo={!shared ? { thisDeviceId: localSync.device.id, syncedFolderIds: localSync.syncedFolderIds, folderDevices: localSync.folderDevices, coveringDevices: getCoveringDevices(fileTree.data.folders, localSync.folderDevices), onOpenDetails: openSyncDetails } : undefined}
+          onSyncLocalFolder={!shared ? openSyncFolder : undefined}
           syncLinks={shared ? [] : localSync.links}
           onStopSync={(linkId) => void localSync.disconnect(linkId)}
           onRetrySync={(linkId) => void localSync.syncLink(linkId)}

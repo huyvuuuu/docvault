@@ -4,8 +4,6 @@ import { createSyncCode, fetchSyncCode, type SyncCodeStatus } from "../../lib/sy
 
 type SyncFolderDialogProps = {
   token: string;
-  /** Có thư mục này là đồng bộ nó về máy; không có thì người dùng chọn một thư mục trên máy để đưa lên */
-  folder?: { id: string; name: string };
   /** Cách cũ, chỉ chạy khi trang web đang mở; trình duyệt không hỗ trợ thì không có */
   onUseBrowser?: () => void;
   /** CLI đã nối xong */
@@ -24,7 +22,7 @@ const statusText: Record<SyncCodeStatus, string> = {
 };
 
 // Hộp Sync folder: chọn cách đồng bộ, rồi mở CLI và chờ CLI nối xong
-function SyncFolderDialog({ token, folder, onUseBrowser, onLinked, onClose }: SyncFolderDialogProps) {
+function SyncFolderDialog({ token, onUseBrowser, onLinked, onClose }: SyncFolderDialogProps) {
   const system = computerSystem();
   const [code, setCode] = useState<string | null>(null);
   const [status, setStatus] = useState<SyncCodeStatus>("waiting");
@@ -40,7 +38,7 @@ function SyncFolderDialog({ token, folder, onUseBrowser, onLinked, onClose }: Sy
     setStarting(true);
     setError(null);
     try {
-      const next = await createSyncCode(token, folder?.id);
+      const next = await createSyncCode(token);
       setStatus("waiting");
       setCode(next);
       if (system === "windows") window.location.href = `stargate://sync?code=${next}`;
@@ -76,7 +74,7 @@ function SyncFolderDialog({ token, folder, onUseBrowser, onLinked, onClose }: Sy
       <section role="dialog" aria-modal="true" aria-labelledby="sync-folder-title" onClick={(event) => event.stopPropagation()} className="flex max-h-full w-full max-w-130 flex-col gap-5 overflow-y-auto rounded-[18px] bg-white p-6 shadow-2xl">
         <header className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h2 id="sync-folder-title" className="break-words text-[17px] font-semibold text-gray-950">{folder ? `Sync “${folder.name}” to this computer` : "Sync a folder on this computer"}</h2>
+            <h2 id="sync-folder-title" className="break-words text-[17px] font-semibold text-gray-950">Sync a folder on this computer</h2>
             <p className="mt-0.5 text-[13px] text-gray-500">Add, change or delete a file on either side and the other side follows.</p>
           </div>
           <button type="button" autoFocus onClick={onClose} aria-label="Close" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-gray-500 hover:bg-gray-100"><i className="ti ti-x text-lg" /></button>

@@ -46,8 +46,7 @@ function WorkspacePage() {
   const [inboxCount, setInboxCount] = useState(0);
   const [incomingRequestCount, setIncomingRequestCount] = useState(0);
   const [syncDetailsFolderId, setSyncDetailsFolderId] = useState<string | null>(null);
-  // Hộp Sync folder: null là đóng, có folder là đồng bộ thư mục đó về máy
-  const [syncFolder, setSyncFolder] = useState<{ folder?: { id: string; name: string } } | null>(null);
+  const [syncFolderOpen, setSyncFolderOpen] = useState(false);
   const [shareTarget, setShareTarget] = useState<ShareTarget | null>(null);
 
   // Tạo ownWorkspaceId = workspaceId của user (từ JWT), chưa có user thì chuỗi rỗng
@@ -197,7 +196,7 @@ function WorkspacePage() {
       value={{
         token, user, activeWorkspaceId, sharedAccess, fileTree, multiSelect, trash, workspaceAccess, localSync,
         inboxCount, incomingRequestCount, refreshInboxCount, refreshIncomingRequestCount, notify, openSend, openShare: (item) => { if (!isDemo) setShareTarget(item); }, openShareItems, teams,
-        openSyncDetails: setSyncDetailsFolderId, openSyncFolder: (folder) => { if (!isDemo) setSyncFolder({ folder }); }, leaveWorkspace, setPersonPermission, revokeMemberAccess,
+        openSyncDetails: setSyncDetailsFolderId, openSyncFolder: () => { if (!isDemo) setSyncFolderOpen(true); }, leaveWorkspace, setPersonPermission, revokeMemberAccess,
       }}
     >
       <main className="relative flex h-screen max-h-screen w-full overflow-hidden bg-white text-gray-900">
@@ -235,13 +234,12 @@ function WorkspacePage() {
           </div>
         ) : null}
 
-        {syncFolder && token ? (
+        {syncFolderOpen && token ? (
           <SyncFolderDialog
             token={token}
-            folder={syncFolder.folder}
-            onUseBrowser={localSync.supported && !syncFolder.folder ? () => { setSyncFolder(null); void localSync.connect(); } : undefined}
+            onUseBrowser={localSync.supported ? () => { setSyncFolderOpen(false); void localSync.connect(); } : undefined}
             onLinked={() => { void localSync.refreshRemote(); void fileTree.refreshTree(true); }}
-            onClose={() => setSyncFolder(null)}
+            onClose={() => setSyncFolderOpen(false)}
           />
         ) : null}
         {localSync.nameRequest ? (

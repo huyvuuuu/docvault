@@ -50,11 +50,10 @@ export async function registerSyncLink(token: string, input: SyncLinkInput): Pro
 export type SyncCodeStatus = "waiting" | "opened" | "done" | "expired";
 
 // Mã dùng một lần để CLI trên máy này nối với tài khoản
-export async function createSyncCode(token: string, folderId?: string): Promise<string> {
+export async function createSyncCode(token: string): Promise<string> {
   const response = await apiFetch("/api/sync/codes", {
     method: "POST",
-    headers: { ...authorize(token), "Content-Type": "application/json" },
-    body: JSON.stringify({ folderId }),
+    headers: authorize(token),
   });
   if (!response.ok) throw await failure(response, "Unable to start");
   return ((await response.json()) as { code: string }).code;

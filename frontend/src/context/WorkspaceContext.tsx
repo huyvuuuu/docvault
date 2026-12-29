@@ -33,8 +33,8 @@ export type WorkspaceContextValue = {
   /** Teams the user is in. */
   teams: TeamSummary[];
   openSyncDetails: (folderId: string) => void;
-  /** Opens the sync choices: for one Stargate folder, or for a folder on this computer. */
-  openSyncFolder: (folder?: { id: string; name: string }) => void;
+  /** Opens the choices for syncing a folder on this computer. */
+  openSyncFolder: () => void;
   leaveWorkspace: (workspaceId: string) => Promise<void>;
   /** What this person may do in the user's own workspace; gives them access when they have none yet. */
   setPersonPermission: (person: PersonEntry, permission: Permission) => Promise<void>;
